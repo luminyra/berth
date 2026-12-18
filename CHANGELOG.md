@@ -6,6 +6,15 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [event 0.1.0, api 0.1.0] - 2026-12-18
+
+Released as `event/v0.1.0`, `api/v0.1.0`.
+
+### Added
+
+- api: `berth.plugin.v1`, with `PluginService`, `AdminService` and `BridgeService` over gRPC and HTTP; requires trans/rest v0.6.0 and trans/proto v0.3.4.
+- event: the webhooks berth sends, `install.created`, `install.changed`, `install.removed`, `approval.requested` and `approval.decided`, and the app events it forwards to remote plugins' hooks, with `Decode`.
+
 ### Added
 
 - The plugin platform: remote plugins (MCP servers with a manifest, bearer, header or OAuth 2.1 sign-in) and hosted plugins (npm packages in magpie's community format, run by a Bun host in isle sandboxes or local processes).
