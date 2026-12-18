@@ -6,6 +6,10 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-18
+
+Released as `v0.1.0`.
+
 ### Added
 
 - The plugin platform: remote plugins (MCP servers with a manifest, bearer, header or OAuth 2.1 sign-in) and hosted plugins (npm packages in magpie's community format, run by a Bun host in isle sandboxes or local processes).
