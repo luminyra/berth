@@ -17,6 +17,14 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Webhooks to the app's backend (`install.*`, `approval.*`) and app events to remote plugins' hooks (`PublishEvent`).
 - The modules `event`, the webhook types, and `sdk`, a Go client and webhook handler.
 
+## [sdk 0.1.0] - 2026-12-18
+
+Released as `sdk/v0.1.0`.
+
+### Added
+
+- sdk: a Go client of berth for an app's backend, dialed with `Dial` and an admin key, and a handler of its webhooks; requires api v0.1.0, event v0.1.0, hail v0.8.1 and trans/rpc v0.7.0.
+
 ## [event 0.1.0, api 0.1.0] - 2026-12-18
 
 Released as `event/v0.1.0`, `api/v0.1.0`.
