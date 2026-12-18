@@ -15,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"strings"
@@ -184,9 +185,7 @@ func (c Client) Begin(ctx context.Context, s *plugin.Server, redirectURI, state 
 	if u.Scheme != "https" && u.Hostname() != "localhost" && u.Hostname() != "127.0.0.1" {
 		return "", nil, errors.New("the authorization endpoint is not https")
 	}
-	for k, v := range u.Query() {
-		q[k] = v
-	}
+	maps.Copy(q, u.Query())
 	u.RawQuery = q.Encode()
 	raw, err := json.Marshal(f)
 	return u.String(), raw, err

@@ -88,8 +88,8 @@ func NewApproval(id string, a Approval, args json.RawMessage, now time.Time, ttl
 	a.ExpiresAt = now.Add(ttl)
 	out := &a
 	out.Record(&ApprovalRequested{
-		EventMeta: writ.EventMeta{Name: "approval.requested", At: now},
-		App:       a.App, InstallID: a.InstallID, PluginID: a.PluginID, Tool: a.Tool, Arguments: args,
+		Name: "approval.requested", At: now,
+		App: a.App, InstallID: a.InstallID, PluginID: a.PluginID, Tool: a.Tool, Arguments: args,
 		Caller: a.Caller, Owner: a.Owner, Reason: a.Reason, ExpiresAt: a.ExpiresAt,
 	})
 	return out
@@ -145,7 +145,7 @@ func (a *Approval) Finish(result json.RawMessage, failed bool, now time.Time) {
 
 func (a *Approval) record(now time.Time) {
 	a.Record(&ApprovalDecided{
-		EventMeta: writ.EventMeta{Name: "approval.decided", At: now},
-		App:       a.App, PluginID: a.PluginID, Tool: a.Tool, Caller: a.Caller, Owner: a.Owner, State: a.State, DecidedBy: a.DecidedBy,
+		Name: "approval.decided", At: now,
+		App: a.App, PluginID: a.PluginID, Tool: a.Tool, Caller: a.Caller, Owner: a.Owner, State: a.State, DecidedBy: a.DecidedBy,
 	})
 }

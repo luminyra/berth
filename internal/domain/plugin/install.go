@@ -82,7 +82,7 @@ func NewInstall(id, app string, scope Scope, owner, pluginID, version string, op
 	if in.Options == nil {
 		in.Options = map[string]any{}
 	}
-	in.Record(&Installed{EventMeta: writ.EventMeta{Name: "install.created", At: now}, App: app, Scope: scope, Owner: owner, PluginID: pluginID, Version: version, Actor: actor})
+	in.Record(&Installed{Name: "install.created", At: now, App: app, Scope: scope, Owner: owner, PluginID: pluginID, Version: version, Actor: actor})
 	return in
 }
 
@@ -130,12 +130,12 @@ func (in *Install) Apply(c Change, actor string, now time.Time) {
 		delete(in.Agents, a)
 	}
 	in.UpdatedAt = now
-	in.Record(&InstallChanged{EventMeta: writ.EventMeta{Name: "install.changed", At: now}, App: in.App, Owner: in.Owner, PluginID: in.PluginID, Version: in.Version, Enabled: in.Enabled, Actor: actor})
+	in.Record(&InstallChanged{Name: "install.changed", At: now, App: in.App, Owner: in.Owner, PluginID: in.PluginID, Version: in.Version, Enabled: in.Enabled, Actor: actor})
 }
 
 // Remove records that the install is removed.
 func (in *Install) Remove(actor string, now time.Time) {
-	in.Record(&Uninstalled{EventMeta: writ.EventMeta{Name: "install.removed", At: now}, App: in.App, Owner: in.Owner, PluginID: in.PluginID, Actor: actor})
+	in.Record(&Uninstalled{Name: "install.removed", At: now, App: in.App, Owner: in.Owner, PluginID: in.PluginID, Actor: actor})
 }
 
 // Serves reports whether the install gives its tools to agent, a machine

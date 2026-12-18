@@ -15,7 +15,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"runtime/debug"
 	"strings"
 
 	"github.com/luminyra/berth/internal/berth"
@@ -44,10 +43,10 @@ func run(ctx context.Context, args []string, stdout io.Writer, lookup func(strin
 	case "admin-key":
 		return adminKey(args[1:], stdout)
 	case "version":
-		_, err := fmt.Fprintln(stdout, version())
+		_, err := fmt.Fprintln(stdout, srv.Version())
 		return err
 	}
-	return berth.Run(ctx, args, berth.Options{Version: version(), Lookup: lookup})
+	return berth.Run(ctx, args, berth.Options{Version: srv.Version(), Lookup: lookup})
 }
 
 // adminKey prints a new key, to hand over once, and the record that the
@@ -77,11 +76,4 @@ func adminKey(args []string, stdout io.Writer) error {
 # %s = [{ name = %q, id = %q, hash = %q }]
 `, key, where, *name, record.ID, hex.EncodeToString(record.Hash[:]))
 	return err
-}
-
-func version() string {
-	if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" {
-		return info.Main.Version
-	}
-	return "devel"
 }

@@ -591,12 +591,7 @@ func hasEntry(a *plugin.Archive) bool {
 	if p.Main != "" || len(p.Exports) > 0 {
 		return true
 	}
-	for _, f := range []string{"index.ts", "index.tsx", "index.js", "index.mjs", "index.cjs"} {
-		if a.Has(f) {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc([]string{"index.ts", "index.tsx", "index.js", "index.mjs", "index.cjs"}, a.Has)
 }
 
 func contentType(name string) string {

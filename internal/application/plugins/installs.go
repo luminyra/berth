@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/url"
 	"slices"
 	"strings"
@@ -496,9 +497,7 @@ func (s *Service) token(ctx context.Context, installID string, sealed map[string
 // mergeOptions sets options over the defaults the manifest declares.
 func mergeOptions(defaults, set map[string]any) (map[string]any, error) {
 	out := make(map[string]any, len(defaults)+len(set))
-	for k, v := range defaults {
-		out[k] = v
-	}
+	maps.Copy(out, defaults)
 	for k, v := range set {
 		if k == "" || len(k) > 64 {
 			return nil, plugin.Invalid("options", "option names are 1 to 64 characters")

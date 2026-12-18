@@ -6,9 +6,11 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -46,7 +48,7 @@ import (
 	"github.com/luminyra/sl"
 	"github.com/luminyra/srv"
 	"github.com/luminyra/tick"
-	"github.com/luminyra/trans"
+	transclient "github.com/luminyra/trans/client"
 	"github.com/luminyra/trans/rest"
 	"github.com/luminyra/trans/rpc/mw"
 	"github.com/luminyra/wake"
@@ -81,8 +83,8 @@ func Run(ctx context.Context, args []string, o Options) (err error) {
 	defer func() {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 		defer cancel()
-		for i := len(closers) - 1; i >= 0; i-- {
-			err = errors.Join(err, closers[i](ctx))
+		for _, closer := range slices.Backward(closers) {
+			err = errors.Join(err, closer(ctx))
 		}
 	}()
 	app, err := assemble(cfg, o, base, func(fn func(context.Context) error) { closers = append(closers, fn) })
@@ -119,7 +121,7 @@ func assemble(cfg Config, o Options, base *slog.Logger, onClose func(func(contex
 
 	// Everything berth fetches for plugins, from registries to remote
 	// servers and sign-ins, goes through a guard against private networks.
-	guard, err := trans.NewGuard(trans.GuardConfig{Allow: cfg.Network.Allow})
+	guard, err := transclient.NewGuard(transclient.GuardConfig{Allow: cfg.Network.Allow})
 	if err != nil {
 		return nil, srv.UsageError(err)
 	}
@@ -257,7 +259,10 @@ func assemble(cfg Config, o Options, base *slog.Logger, onClose func(func(contex
 
 	life := cfg.Lifecycle
 	life.Logger = logger
-	app := srv.New(life)
+	app, err := srv.New(life)
+	if err != nil {
+		return nil, srv.UsageError(fmt.Errorf("lifecycle: %w", err))
+	}
 	app.Check("postgres", db.Ping)
 	addrs := map[string]func() net.Addr{}
 
@@ -272,9 +277,7 @@ func assemble(cfg Config, o Options, base *slog.Logger, onClose func(func(contex
 	}
 
 	handlers := map[string]http.Handler{"GET /oauth/callback": mcp.Callback{Plugins: service}}
-	for pattern, h := range (mcp.Handler{Plugins: service, Verifier: verifier, Apps: cfg.AppIDs(), Caller: auth.CallerOf, Logger: logger}).Routes() {
-		handlers[pattern] = h
-	}
+	maps.Copy(handlers, (mcp.Handler{Plugins: service, Verifier: verifier, Apps: cfg.AppIDs(), Caller: auth.CallerOf, Logger: logger}).Routes())
 	server := rest.NewServer(rest.ServerOptions{
 		GRPCAddr: cfg.GRPC.Addr, HTTPAddr: cfg.HTTP.Addr, Logger: logger,
 		// A decided approval runs its tool within the call.

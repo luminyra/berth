@@ -74,8 +74,8 @@ func (h Handler) serve(w http.ResponseWriter, r *http.Request) {
 	// dock reads the principal it was built with; the request carries the
 	// authenticated context.
 	r = r.WithContext(ctx)
-	if strings.HasSuffix(r.URL.Path, "/") {
-		r.URL.Path = strings.TrimSuffix(r.URL.Path, "/")
+	if before, ok0 := strings.CutSuffix(r.URL.Path, "/"); ok0 {
+		r.URL.Path = before
 	}
 	srv.ServeHTTP(w, r)
 }
