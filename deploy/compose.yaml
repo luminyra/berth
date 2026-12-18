@@ -1,0 +1,53 @@
+services:
+  berth:
+    build:
+      # The Luminyra workspace root, so the build uses its go.work.
+      context: ../..
+      dockerfile: berth/Dockerfile
+      args:
+        GOPROXY: ${GOPROXY:-https://proxy.golang.org,direct}
+    # berth reads its whole configuration, secrets included, from one file:
+    # berth.local.toml, which dev.sh writes for local development.
+    command: ["-config", "/etc/berth/berth.toml"]
+    volumes:
+      - ./berth.local.toml:/etc/berth/berth.toml:ro
+      - blobs:/var/lib/berth
+    ports:
+      # The API and the MCP endpoints.
+      - "127.0.0.1:8080:8080"
+      # The plugin pages, an origin of their own.
+      - "127.0.0.1:8081:8081"
+      - "127.0.0.1:9090:9090"
+      # /metrics, the probes and the cell API, which clients must not reach.
+      - "127.0.0.1:9100:9100"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  postgres:
+    image: postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+    environment:
+      POSTGRES_DB: berth
+      POSTGRES_USER: berth
+      # The password in berth.local.toml's database.url.
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+    secrets:
+      - postgres_password
+    ports:
+      - target: 5432
+        host_ip: 127.0.0.1
+    volumes:
+      - postgres:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "berth", "-d", "berth"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+secrets:
+  postgres_password:
+    file: ./postgres-password
+
+volumes:
+  postgres:
+  blobs:

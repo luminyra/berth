@@ -1,0 +1,558 @@
+// Package persistence keeps berth's data in PostgreSQL through cask: the
+// market's sources, plugins and versions, the apps' decisions, installs and
+// their sealed credentials, sign-ins in progress and approvals.
+package persistence
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"time"
+
+	"github.com/luminyra/berth/internal/application/plugins"
+	"github.com/luminyra/berth/internal/domain/plugin"
+	"github.com/luminyra/cask"
+	"github.com/luminyra/writ"
+)
+
+// Store implements plugins.Store.
+type Store struct{ db *cask.DB }
+
+var _ plugins.Store = (*Store)(nil)
+
+// New keeps berth's data in db, which must be migrated with migrations.FS.
+func New(db *cask.DB) *Store { return &Store{db: db} }
+
+// Tx runs fn in a transaction, joining the one ctx carries.
+func (s *Store) Tx(ctx context.Context, fn func(ctx context.Context) error) error {
+	return s.db.Tx(ctx, fn)
+}
+
+func notFound(err error) error {
+	if errors.Is(err, cask.ErrNotFound) {
+		return plugin.ErrNotFound
+	}
+	return err
+}
+
+func nullTime(t time.Time) sql.NullTime { return sql.NullTime{Time: t, Valid: !t.IsZero()} }
+
+func timeOf(t sql.NullTime) time.Time {
+	if !t.Valid {
+		return time.Time{}
+	}
+	return t.Time.UTC()
+}
+
+// Sources.
+
+type sourcePO struct {
+	ID        string       `db:"id"`
+	URL       string       `db:"url"`
+	NPMURL    string       `db:"npm_url"`
+	DistURL   string       `db:"dist_url"`
+	Trusted   bool         `db:"trusted"`
+	SyncedAt  sql.NullTime `db:"synced_at"`
+	SyncError string       `db:"sync_error"`
+}
+
+const sourceColumns = "id, url, npm_url, dist_url, trusted, synced_at, sync_error"
+
+func (po sourcePO) domain() plugin.Source {
+	return plugin.Source{ID: po.ID, URL: po.URL, NPMURL: po.NPMURL, DistURL: po.DistURL, Trusted: po.Trusted, SyncedAt: timeOf(po.SyncedAt), SyncError: po.SyncError}
+}
+
+func (s *Store) SaveSource(ctx context.Context, src *plugin.Source) error {
+	_, err := s.db.Exec(ctx, `INSERT INTO sources (`+sourceColumns+`) VALUES (@id, @url, @npm, @dist, @trusted, @synced, @error)
+		ON CONFLICT (id) DO UPDATE SET url = EXCLUDED.url, npm_url = EXCLUDED.npm_url, dist_url = EXCLUDED.dist_url,
+		trusted = EXCLUDED.trusted, synced_at = EXCLUDED.synced_at, sync_error = EXCLUDED.sync_error`,
+		cask.Args{"id": src.ID, "url": src.URL, "npm": src.NPMURL, "dist": src.DistURL, "trusted": src.Trusted, "synced": nullTime(src.SyncedAt), "error": src.SyncError})
+	return err
+}
+
+func (s *Store) Source(ctx context.Context, id string) (plugin.Source, error) {
+	po, err := s.db.Get[sourcePO](ctx, "SELECT "+sourceColumns+" FROM sources WHERE id = @id", cask.Args{"id": id})
+	return po.domain(), notFound(err)
+}
+
+func (s *Store) Sources(ctx context.Context) ([]plugin.Source, error) {
+	pos, err := s.db.List[sourcePO](ctx, "SELECT "+sourceColumns+" FROM sources ORDER BY id")
+	out := make([]plugin.Source, len(pos))
+	for i, po := range pos {
+		out[i] = po.domain()
+	}
+	return out, err
+}
+
+func (s *Store) DeleteSource(ctx context.Context, id string) error {
+	res, err := s.db.Exec(ctx, "DELETE FROM sources WHERE id = @id", cask.Args{"id": id})
+	return affected(res, err)
+}
+
+func affected(res sql.Result, err error) error {
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err == nil && n == 0 {
+		return plugin.ErrNotFound
+	}
+	return nil
+}
+
+// Plugins and versions.
+
+type pluginPO struct {
+	ID        string                       `db:"id"`
+	Package   string                       `db:"package"`
+	Name      string                       `db:"name"`
+	Runtime   string                       `db:"runtime"`
+	Kind      string                       `db:"kind"`
+	Summary   string                       `db:"summary"`
+	Summaries cask.JSON[map[string]string] `db:"summaries"`
+	Icon      string                       `db:"icon"`
+	Latest    string                       `db:"latest"`
+	SourceID  string                       `db:"source_id"`
+}
+
+const pluginColumns = "id, package, name, runtime, kind, summary, summaries, icon, latest, source_id"
+
+func (po pluginPO) domain() plugin.Plugin {
+	return plugin.Plugin{ID: po.ID, Package: po.Package, Name: po.Name, Runtime: plugin.Runtime(po.Runtime), Kind: po.Kind,
+		Summary: po.Summary, Summaries: po.Summaries.V, Icon: po.Icon, Latest: po.Latest, SourceID: po.SourceID}
+}
+
+func (s *Store) SavePlugin(ctx context.Context, p plugin.Plugin) error {
+	summaries := p.Summaries
+	if summaries == nil {
+		summaries = map[string]string{}
+	}
+	_, err := s.db.Exec(ctx, `INSERT INTO plugins (`+pluginColumns+`) VALUES (@id, @package, @name, @runtime, @kind, @summary, @summaries, @icon, @latest, @source)
+		ON CONFLICT (id) DO UPDATE SET package = EXCLUDED.package, name = EXCLUDED.name, runtime = EXCLUDED.runtime, kind = EXCLUDED.kind,
+		summary = EXCLUDED.summary, summaries = EXCLUDED.summaries, icon = EXCLUDED.icon, latest = EXCLUDED.latest, source_id = EXCLUDED.source_id`,
+		cask.Args{"id": p.ID, "package": p.Package, "name": p.Name, "runtime": string(p.Runtime), "kind": p.Kind, "summary": p.Summary,
+			"summaries": cask.JSON[map[string]string]{V: summaries}, "icon": p.Icon, "latest": p.Latest, "source": p.SourceID})
+	return err
+}
+
+func (s *Store) Plugin(ctx context.Context, id string) (plugin.Plugin, error) {
+	po, err := s.db.Get[pluginPO](ctx, "SELECT "+pluginColumns+" FROM plugins WHERE id = @id", cask.Args{"id": id})
+	return po.domain(), notFound(err)
+}
+
+func (s *Store) Plugins(ctx context.Context) ([]plugin.Plugin, error) {
+	pos, err := s.db.List[pluginPO](ctx, "SELECT "+pluginColumns+" FROM plugins ORDER BY id")
+	out := make([]plugin.Plugin, len(pos))
+	for i, po := range pos {
+		out[i] = po.domain()
+	}
+	return out, err
+}
+
+type versionPO struct {
+	PluginID   string                     `db:"plugin_id"`
+	Version    string                     `db:"version"`
+	Integrity  string                     `db:"integrity"`
+	Review     string                     `db:"review"`
+	ReviewNote string                     `db:"review_note"`
+	Manifest   cask.JSON[plugin.Manifest] `db:"manifest"`
+	HookSecret string                     `db:"hook_secret"`
+	CreatedAt  time.Time                  `db:"created_at"`
+}
+
+const versionColumns = "plugin_id, version, integrity, review, review_note, manifest, hook_secret, created_at"
+
+func (po versionPO) domain() plugin.Version {
+	m := po.Manifest.V
+	return plugin.Version{PluginID: po.PluginID, Version: po.Version, Integrity: po.Integrity, Review: plugin.Review(po.Review),
+		ReviewNote: po.ReviewNote, Manifest: &m, HookSecret: po.HookSecret, CreatedAt: po.CreatedAt.UTC()}
+}
+
+func (s *Store) AddVersion(ctx context.Context, v plugin.Version) error {
+	if _, err := s.db.Exec(ctx, `INSERT INTO plugins (id, name, runtime) VALUES (@id, @name, @runtime) ON CONFLICT (id) DO NOTHING`,
+		cask.Args{"id": v.PluginID, "name": v.Manifest.Name, "runtime": string(v.Manifest.Runtime)}); err != nil {
+		return err
+	}
+	_, err := s.db.Exec(ctx, `INSERT INTO versions (`+versionColumns+`) VALUES (@plugin, @version, @integrity, @review, @note, @manifest, @secret, @created)`,
+		cask.Args{"plugin": v.PluginID, "version": v.Version, "integrity": v.Integrity, "review": string(v.Review), "note": v.ReviewNote,
+			"manifest": cask.JSON[plugin.Manifest]{V: *v.Manifest}, "secret": v.HookSecret, "created": v.CreatedAt})
+	if errors.Is(err, cask.ErrConflict) {
+		return plugin.ErrConflict
+	}
+	return err
+}
+
+func (s *Store) Version(ctx context.Context, pluginID, version string) (plugin.Version, error) {
+	po, err := s.db.Get[versionPO](ctx, "SELECT "+versionColumns+" FROM versions WHERE plugin_id = @plugin AND version = @version",
+		cask.Args{"plugin": pluginID, "version": version})
+	if err != nil {
+		return plugin.Version{}, notFound(err)
+	}
+	return po.domain(), nil
+}
+
+func (s *Store) Versions(ctx context.Context, pluginID string) ([]plugin.Version, error) {
+	pos, err := s.db.List[versionPO](ctx, "SELECT "+versionColumns+" FROM versions WHERE plugin_id = @plugin ORDER BY created_at DESC, version DESC",
+		cask.Args{"plugin": pluginID})
+	out := make([]plugin.Version, len(pos))
+	for i, po := range pos {
+		out[i] = po.domain()
+	}
+	return out, err
+}
+
+func (s *Store) SetReview(ctx context.Context, pluginID, version string, review plugin.Review, note string) error {
+	res, err := s.db.Exec(ctx, "UPDATE versions SET review = @review, review_note = @note WHERE plugin_id = @plugin AND version = @version",
+		cask.Args{"plugin": pluginID, "version": version, "review": string(review), "note": note})
+	return affected(res, err)
+}
+
+// App decisions.
+
+type appPluginPO struct {
+	App         string                                  `db:"app_id"`
+	PluginID    string                                  `db:"plugin_id"`
+	Allowed     bool                                    `db:"allowed"`
+	Pinned      string                                  `db:"pinned"`
+	Permissions cask.JSON[map[string]plugin.Permission] `db:"permissions"`
+}
+
+const appPluginColumns = "app_id, plugin_id, allowed, pinned, permissions"
+
+func (po appPluginPO) domain() plugin.AppPlugin {
+	return plugin.AppPlugin{App: po.App, PluginID: po.PluginID, Allowed: po.Allowed, Pinned: po.Pinned, Permissions: po.Permissions.V}
+}
+
+func (s *Store) AppPlugin(ctx context.Context, app, pluginID string) (plugin.AppPlugin, bool, error) {
+	po, err := s.db.Get[appPluginPO](ctx, "SELECT "+appPluginColumns+" FROM app_plugins WHERE app_id = @app AND plugin_id = @plugin",
+		cask.Args{"app": app, "plugin": pluginID})
+	if errors.Is(err, cask.ErrNotFound) {
+		return plugin.AppPlugin{App: app, PluginID: pluginID}, false, nil
+	}
+	if err != nil {
+		return plugin.AppPlugin{}, false, err
+	}
+	return po.domain(), true, nil
+}
+
+func (s *Store) AppPlugins(ctx context.Context, app string) ([]plugin.AppPlugin, error) {
+	pos, err := s.db.List[appPluginPO](ctx, "SELECT "+appPluginColumns+" FROM app_plugins WHERE app_id = @app ORDER BY plugin_id", cask.Args{"app": app})
+	out := make([]plugin.AppPlugin, len(pos))
+	for i, po := range pos {
+		out[i] = po.domain()
+	}
+	return out, err
+}
+
+func (s *Store) SaveAppPlugin(ctx context.Context, a plugin.AppPlugin) error {
+	perms := a.Permissions
+	if perms == nil {
+		perms = map[string]plugin.Permission{}
+	}
+	_, err := s.db.Exec(ctx, `INSERT INTO app_plugins (`+appPluginColumns+`) VALUES (@app, @plugin, @allowed, @pinned, @perms)
+		ON CONFLICT (app_id, plugin_id) DO UPDATE SET allowed = EXCLUDED.allowed, pinned = EXCLUDED.pinned, permissions = EXCLUDED.permissions`,
+		cask.Args{"app": a.App, "plugin": a.PluginID, "allowed": a.Allowed, "pinned": a.Pinned, "perms": cask.JSON[map[string]plugin.Permission]{V: perms}})
+	return err
+}
+
+// Installs.
+
+type installPO struct {
+	ID            string                                  `db:"id"`
+	App           string                                  `db:"app_id"`
+	Scope         string                                  `db:"scope"`
+	Owner         string                                  `db:"owner_id"`
+	PluginID      string                                  `db:"plugin_id"`
+	Version       string                                  `db:"version"`
+	Enabled       bool                                    `db:"enabled"`
+	Options       cask.JSON[map[string]any]               `db:"options"`
+	Permissions   cask.JSON[map[string]plugin.Permission] `db:"permissions"`
+	AgentsDefault bool                                    `db:"agents_default"`
+	Agents        cask.JSON[map[string]bool]              `db:"agents"`
+	Revision      int64                                   `db:"revision"`
+	CreatedAt     time.Time                               `db:"created_at"`
+	UpdatedAt     time.Time                               `db:"updated_at"`
+}
+
+const installColumns = "id, app_id, scope, owner_id, plugin_id, version, enabled, options, permissions, agents_default, agents, revision, created_at, updated_at"
+
+func (po installPO) domain() *plugin.Install {
+	in := &plugin.Install{
+		Root: writ.LoadRoot(po.ID, po.Revision), App: po.App, Scope: plugin.Scope(po.Scope), Owner: po.Owner, PluginID: po.PluginID,
+		Version: po.Version, Enabled: po.Enabled, Options: po.Options.V, Permissions: po.Permissions.V, AgentsDefault: po.AgentsDefault,
+		Agents: po.Agents.V, CreatedAt: po.CreatedAt.UTC(), UpdatedAt: po.UpdatedAt.UTC(),
+	}
+	if in.Options == nil {
+		in.Options = map[string]any{}
+	}
+	if in.Permissions == nil {
+		in.Permissions = map[string]plugin.Permission{}
+	}
+	if in.Agents == nil {
+		in.Agents = map[string]bool{}
+	}
+	return in
+}
+
+func (s *Store) SaveInstall(ctx context.Context, in *plugin.Install) error {
+	args := cask.Args{
+		"id": in.ID(), "app": in.App, "scope": string(in.Scope), "owner": in.Owner, "plugin": in.PluginID, "version": in.Version,
+		"enabled": in.Enabled, "options": cask.JSON[map[string]any]{V: in.Options}, "perms": cask.JSON[map[string]plugin.Permission]{V: in.Permissions},
+		"agents_default": in.AgentsDefault, "agents": cask.JSON[map[string]bool]{V: in.Agents}, "revision": in.Root.Next(),
+		"prev": in.Root.Version(), "created": in.CreatedAt, "updated": in.UpdatedAt,
+	}
+	if in.Root.Version() == 0 {
+		_, err := s.db.Exec(ctx, `INSERT INTO installs (`+installColumns+`) VALUES (@id, @app, @scope, @owner, @plugin, @version, @enabled,
+			@options, @perms, @agents_default, @agents, @revision, @created, @updated)`, args)
+		if errors.Is(err, cask.ErrConflict) {
+			return plugin.ErrConflict
+		}
+		if err != nil {
+			return err
+		}
+	} else {
+		res, err := s.db.Exec(ctx, `UPDATE installs SET version = @version, enabled = @enabled, options = @options, permissions = @perms,
+			agents_default = @agents_default, agents = @agents, revision = @revision, updated_at = @updated WHERE id = @id AND revision = @prev`, args)
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return writ.Conflict("install", in.ID(), in.Root.Version())
+		}
+	}
+	writ.Track(ctx, &in.Root)
+	return nil
+}
+
+func (s *Store) DeleteInstall(ctx context.Context, in *plugin.Install) error {
+	res, err := s.db.Exec(ctx, "DELETE FROM installs WHERE id = @id", cask.Args{"id": in.ID()})
+	if err := affected(res, err); err != nil {
+		return err
+	}
+	writ.Track(ctx, &in.Root)
+	return nil
+}
+
+func (s *Store) Install(ctx context.Context, id string) (*plugin.Install, error) {
+	po, err := s.db.Get[installPO](ctx, "SELECT "+installColumns+" FROM installs WHERE id = @id", cask.Args{"id": id})
+	if err != nil {
+		return nil, notFound(err)
+	}
+	return po.domain(), nil
+}
+
+func (s *Store) FindInstall(ctx context.Context, app string, scope plugin.Scope, owner, pluginID string) (*plugin.Install, error) {
+	po, err := s.db.Get[installPO](ctx, "SELECT "+installColumns+" FROM installs WHERE app_id = @app AND scope = @scope AND owner_id = @owner AND plugin_id = @plugin",
+		cask.Args{"app": app, "scope": string(scope), "owner": owner, "plugin": pluginID})
+	if err != nil {
+		return nil, notFound(err)
+	}
+	return po.domain(), nil
+}
+
+func (s *Store) Installs(ctx context.Context, app string, owners ...plugins.Owner) ([]*plugin.Install, error) {
+	var out []*plugin.Install
+	for _, o := range owners {
+		pos, err := s.db.List[installPO](ctx, "SELECT "+installColumns+" FROM installs WHERE app_id = @app AND scope = @scope AND owner_id = @owner ORDER BY plugin_id",
+			cask.Args{"app": app, "scope": string(o.Scope), "owner": o.ID})
+		if err != nil {
+			return nil, err
+		}
+		for _, po := range pos {
+			out = append(out, po.domain())
+		}
+	}
+	return out, nil
+}
+
+func (s *Store) InstallsOf(ctx context.Context, app, pluginID string) ([]*plugin.Install, error) {
+	pos, err := s.db.List[installPO](ctx, "SELECT "+installColumns+" FROM installs WHERE app_id = @app AND plugin_id = @plugin AND enabled ORDER BY id",
+		cask.Args{"app": app, "plugin": pluginID})
+	out := make([]*plugin.Install, len(pos))
+	for i, po := range pos {
+		out[i] = po.domain()
+	}
+	return out, err
+}
+
+// Credentials.
+
+func (s *Store) SetCredential(ctx context.Context, installID, name, sealed string) error {
+	_, err := s.db.Exec(ctx, `INSERT INTO credentials (install_id, name, sealed, updated_at) VALUES (@install, @name, @sealed, now())
+		ON CONFLICT (install_id, name) DO UPDATE SET sealed = EXCLUDED.sealed, updated_at = now()`,
+		cask.Args{"install": installID, "name": name, "sealed": sealed})
+	return err
+}
+
+type credentialPO struct {
+	Name   string `db:"name"`
+	Sealed string `db:"sealed"`
+}
+
+func (s *Store) Credentials(ctx context.Context, installID string) (map[string]string, error) {
+	pos, err := s.db.List[credentialPO](ctx, "SELECT name, sealed FROM credentials WHERE install_id = @install", cask.Args{"install": installID})
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]string, len(pos))
+	for _, po := range pos {
+		out[po.Name] = po.Sealed
+	}
+	return out, nil
+}
+
+func (s *Store) DeleteCredential(ctx context.Context, installID, name string) error {
+	res, err := s.db.Exec(ctx, "DELETE FROM credentials WHERE install_id = @install AND name = @name", cask.Args{"install": installID, "name": name})
+	return affected(res, err)
+}
+
+// Sign-ins.
+
+type authStatePO struct {
+	State     string    `db:"state"`
+	InstallID string    `db:"install_id"`
+	App       string    `db:"app_id"`
+	User      string    `db:"user_id"`
+	Flow      string    `db:"flow"`
+	ReturnURL string    `db:"return_url"`
+	ExpiresAt time.Time `db:"expires_at"`
+}
+
+func (s *Store) SaveAuthState(ctx context.Context, a plugins.AuthState) error {
+	_, err := s.db.Exec(ctx, `INSERT INTO oauth_states (state, install_id, app_id, user_id, flow, return_url, expires_at)
+		VALUES (@state, @install, @app, @user, @flow, @return, @expires)`,
+		cask.Args{"state": a.State, "install": a.InstallID, "app": a.App, "user": a.User, "flow": a.Flow, "return": a.ReturnURL, "expires": a.ExpiresAt})
+	if err != nil {
+		return err
+	}
+	_, err = s.db.Exec(ctx, "DELETE FROM oauth_states WHERE expires_at < now() - interval '1 day'")
+	return err
+}
+
+func (s *Store) TakeAuthState(ctx context.Context, state string) (plugins.AuthState, error) {
+	po, err := s.db.Get[authStatePO](ctx, `DELETE FROM oauth_states WHERE state = @state
+		RETURNING state, install_id, app_id, user_id, flow, return_url, expires_at`, cask.Args{"state": state})
+	if err != nil {
+		return plugins.AuthState{}, notFound(err)
+	}
+	return plugins.AuthState{State: po.State, InstallID: po.InstallID, App: po.App, User: po.User, Flow: po.Flow, ReturnURL: po.ReturnURL, ExpiresAt: po.ExpiresAt.UTC()}, nil
+}
+
+// Approvals.
+
+type approvalPO struct {
+	ID        string          `db:"id"`
+	App       string          `db:"app_id"`
+	InstallID string          `db:"install_id"`
+	PluginID  string          `db:"plugin_id"`
+	Tool      string          `db:"tool"`
+	Endpoint  string          `db:"endpoint"`
+	Call      json.RawMessage `db:"call"`
+	Digest    string          `db:"digest"`
+	Caller    string          `db:"caller_id"`
+	Owner     string          `db:"owner_id"`
+	State     string          `db:"state"`
+	Reason    string          `db:"reason"`
+	Result    []byte          `db:"result"`
+	DecidedBy string          `db:"decided_by"`
+	Revision  int64           `db:"revision"`
+	CreatedAt time.Time       `db:"created_at"`
+	DecidedAt sql.NullTime    `db:"decided_at"`
+	ExpiresAt time.Time       `db:"expires_at"`
+}
+
+const approvalColumns = "id, app_id, install_id, plugin_id, tool, endpoint, call, digest, caller_id, owner_id, state, reason, result, decided_by, revision, created_at, decided_at, expires_at"
+
+func (po approvalPO) domain() *plugin.Approval {
+	return &plugin.Approval{
+		Root: writ.LoadRoot(po.ID, po.Revision), App: po.App, InstallID: po.InstallID, PluginID: po.PluginID, Tool: po.Tool,
+		Endpoint: po.Endpoint, Call: po.Call, Digest: po.Digest, Caller: po.Caller, Owner: po.Owner, State: plugin.ApprovalState(po.State),
+		Reason: po.Reason, Result: po.Result, DecidedBy: po.DecidedBy, CreatedAt: po.CreatedAt.UTC(), DecidedAt: timeOf(po.DecidedAt),
+		ExpiresAt: po.ExpiresAt.UTC(),
+	}
+}
+
+func (s *Store) SaveApproval(ctx context.Context, a *plugin.Approval) error {
+	var result any
+	if len(a.Result) > 0 {
+		result = string(a.Result)
+	}
+	args := cask.Args{
+		"id": a.ID(), "app": a.App, "install": a.InstallID, "plugin": a.PluginID, "tool": a.Tool, "endpoint": a.Endpoint,
+		"call": string(a.Call), "digest": a.Digest, "caller": a.Caller, "owner": a.Owner, "state": string(a.State), "reason": a.Reason,
+		"result": result, "decided_by": a.DecidedBy, "revision": a.Root.Next(), "prev": a.Root.Version(), "created": a.CreatedAt,
+		"decided": nullTime(a.DecidedAt), "expires": a.ExpiresAt,
+	}
+	if a.Root.Version() == 0 {
+		if _, err := s.db.Exec(ctx, `INSERT INTO approvals (`+approvalColumns+`) VALUES (@id, @app, @install, @plugin, @tool, @endpoint,
+			CAST(@call AS jsonb), @digest, @caller, @owner, @state, @reason, CAST(@result AS jsonb), @decided_by, @revision, @created, @decided, @expires)`, args); err != nil {
+			return err
+		}
+	} else {
+		res, err := s.db.Exec(ctx, `UPDATE approvals SET state = @state, reason = @reason, result = CAST(@result AS jsonb), decided_by = @decided_by,
+			revision = @revision, decided_at = @decided WHERE id = @id AND revision = @prev`, args)
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return writ.Conflict("approval", a.ID(), a.Root.Version())
+		}
+	}
+	writ.Track(ctx, a)
+	return nil
+}
+
+func (s *Store) approval(ctx context.Context, where string, args cask.Args) (*plugin.Approval, error) {
+	po, err := s.db.Get[approvalPO](ctx, "SELECT "+approvalColumns+" FROM approvals "+where, args)
+	if err != nil {
+		return nil, notFound(err)
+	}
+	return po.domain(), nil
+}
+
+func (s *Store) LockApproval(ctx context.Context, id string) (*plugin.Approval, error) {
+	return s.approval(ctx, "WHERE id = @id FOR UPDATE", cask.Args{"id": id})
+}
+
+func (s *Store) Approval(ctx context.Context, id string) (*plugin.Approval, error) {
+	return s.approval(ctx, "WHERE id = @id", cask.Args{"id": id})
+}
+
+func (s *Store) FindApproval(ctx context.Context, caller, endpoint, digest string) (*plugin.Approval, error) {
+	return s.approval(ctx, "WHERE caller_id = @caller AND endpoint = @endpoint AND digest = @digest ORDER BY created_at DESC LIMIT 1",
+		cask.Args{"caller": caller, "endpoint": endpoint, "digest": digest})
+}
+
+func (s *Store) Approvals(ctx context.Context, f plugins.ApprovalFilter) ([]*plugin.Approval, error) {
+	q := "SELECT " + approvalColumns + " FROM approvals WHERE app_id = @app"
+	args := cask.Args{"app": f.App, "limit": f.Limit}
+	if f.Owner != "" {
+		q += " AND owner_id = @owner"
+		args["owner"] = f.Owner
+	}
+	if f.State != "" {
+		q += " AND state = @state"
+		args["state"] = string(f.State)
+	}
+	pos, err := s.db.List[approvalPO](ctx, q+" ORDER BY created_at DESC LIMIT @limit", args)
+	out := make([]*plugin.Approval, len(pos))
+	for i, po := range pos {
+		out[i] = po.domain()
+	}
+	return out, err
+}
+
+func (s *Store) ExpiredApprovals(ctx context.Context, now time.Time, limit int) ([]*plugin.Approval, error) {
+	pos, err := s.db.List[approvalPO](ctx, "SELECT "+approvalColumns+" FROM approvals WHERE state = 'pending' AND expires_at <= @now ORDER BY expires_at LIMIT @limit",
+		cask.Args{"now": now, "limit": limit})
+	out := make([]*plugin.Approval, len(pos))
+	for i, po := range pos {
+		out[i] = po.domain()
+	}
+	return out, err
+}
+
+func (s *Store) DeleteApprovals(ctx context.Context, installID string) error {
+	_, err := s.db.Exec(ctx, "DELETE FROM approvals WHERE install_id = @install", cask.Args{"install": installID})
+	return err
+}

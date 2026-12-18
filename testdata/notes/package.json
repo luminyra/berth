@@ -1,0 +1,12 @@
+{
+  "name": "@berth-test/notes",
+  "version": "1.0.0",
+  "description": "A test plugin with a tool, options and a page, in magpie's format",
+  "type": "module",
+  "main": "./index.mjs",
+  "magpie": {
+    "page": { "title": "Notes", "file": "page/index.html" },
+    "permissions": ["notes.list"],
+    "options": { "greeting": "hello" }
+  }
+}

@@ -1,0 +1,240 @@
+syntax = "proto3";
+
+package berth.plugin.v1;
+
+import "google/protobuf/struct.proto";
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/luminyra/berth/api/gen/go/berth/plugin/v1;pluginv1";
+
+// Runtime says where a plugin's tools run.
+enum Runtime {
+  RUNTIME_UNSPECIFIED = 0;
+  // An npm package in magpie's community plugin format, run by berth's Bun
+  // host in a sandbox of its own per tenant and plugin.
+  RUNTIME_HOSTED = 1;
+  // An MCP server at a URL that berth calls for the user, with the user's
+  // credentials.
+  RUNTIME_REMOTE = 2;
+}
+
+// Permission decides a call of a tool.
+enum Permission {
+  // Not set: the next rule down applies (the install's, then the
+  // version's, then the app's default).
+  PERMISSION_UNSPECIFIED = 0;
+  // The call runs.
+  PERMISSION_ALLOW = 1;
+  // The call waits for the owner's approval, which the app asks for.
+  PERMISSION_ASK = 2;
+  // The call is refused.
+  PERMISSION_DENY = 3;
+}
+
+// Review is where an operator's review of a version stands. Only an
+// approved version can be installed.
+enum Review {
+  REVIEW_UNSPECIFIED = 0;
+  REVIEW_PENDING = 1;
+  REVIEW_APPROVED = 2;
+  REVIEW_REJECTED = 3;
+}
+
+// Scope is whose an install is.
+enum Scope {
+  SCOPE_UNSPECIFIED = 0;
+  // One user's, for their own agents.
+  SCOPE_USER = 1;
+  // An organization's, for the agents that act in it. A user's own install
+  // of the same plugin wins over it.
+  SCOPE_ORG = 2;
+}
+
+// ApprovalState is where an approval request stands.
+enum ApprovalState {
+  APPROVAL_STATE_UNSPECIFIED = 0;
+  APPROVAL_STATE_PENDING = 1;
+  APPROVAL_STATE_DENIED = 2;
+  // Approved and run: the agent's next identical call gets the result.
+  APPROVAL_STATE_DONE = 3;
+  APPROVAL_STATE_EXPIRED = 4;
+  // Approved, and the run failed.
+  APPROVAL_STATE_FAILED = 5;
+}
+
+// AuthState is where an install's sign-in to its remote server stands.
+enum AuthState {
+  AUTH_STATE_UNSPECIFIED = 0;
+  // The plugin needs no sign-in.
+  AUTH_STATE_NONE = 1;
+  // The plugin needs a credential or sign-in that the user has not given.
+  AUTH_STATE_REQUIRED = 2;
+  AUTH_STATE_SIGNED_IN = 3;
+}
+
+// Plugin is an entry of the market.
+message Plugin {
+  // The plugin's ID, which prefixes its tools: 1 to 32 lowercase letters,
+  // digits and hyphens, starting with a letter.
+  string id = 1;
+  // The npm package, for a hosted plugin.
+  string package = 2;
+  string name = 3;
+  Runtime runtime = 4;
+  // What the plugin gives: "tools", "page" or both, as "tools,page".
+  string kind = 5;
+  // A one-line summary, in English, and by language tag.
+  string summary = 6;
+  map<string, string> summaries = 7;
+  // An https or data: URL of an icon, or empty.
+  string icon = 8;
+  // The newest approved version, empty when none is.
+  string latest_version = 9;
+  // The registry source it came from.
+  string source_id = 10;
+}
+
+// Version is one version of a plugin, as berth fetched and checked it.
+message Version {
+  string plugin_id = 1;
+  string version = 2;
+  // The package tarball's integrity, sha512-<base64>, empty for a remote
+  // plugin.
+  string integrity = 3;
+  Review review = 4;
+  // The operator's note on the review.
+  string review_note = 5;
+  repeated Tool tools = 6;
+  repeated Page pages = 7;
+  // The reads its pages make through the bridge, such as "profile:read".
+  repeated string permissions = 8;
+  repeated CredentialSpec credentials = 9;
+  // The app events its hooks take, such as "message.created".
+  repeated string events = 10;
+  // The hosts a hosted plugin may reach.
+  repeated string network = 11;
+  // The whole manifest berth derived, as JSON.
+  string manifest_json = 12;
+  google.protobuf.Timestamp create_time = 13;
+}
+
+// Tool is a tool a version gives.
+message Tool {
+  // The tool's own name; agents see <plugin>__<name>.
+  string name = 1;
+  string description = 2;
+  // The JSON Schema of the arguments, as JSON.
+  string input_schema_json = 3;
+  // The version's default for calls of it.
+  Permission permission = 4;
+  bool read_only = 5;
+}
+
+// Page is a page a version ships.
+message Page {
+  string id = 1;
+  string title = 2;
+  map<string, string> titles = 3;
+  // The page's file in the package, such as page/index.html.
+  string file = 4;
+  // The icon's file in the package, or empty.
+  string icon = 5;
+}
+
+// CredentialSpec is a credential a plugin needs from the user.
+message CredentialSpec {
+  string name = 1;
+  string label = 2;
+  // "secret", typed by the user, or "oauth2", a sign-in.
+  string kind = 3;
+  bool required = 4;
+  // For a hosted plugin, the environment variable it reads, such as
+  // SPECSTREAM_API_KEY.
+  string env = 5;
+}
+
+// Install is a plugin installed for a user or an organization.
+message Install {
+  string id = 1;
+  string app_id = 2;
+  Scope scope = 3;
+  // The user or organization it is of.
+  string owner_id = 4;
+  string plugin_id = 5;
+  string version = 6;
+  bool enabled = 7;
+  // The plugin's options, as its manifest's options declare them.
+  google.protobuf.Struct options = 8;
+  // Permissions by tool name; tools left out take the version's.
+  map<string, Permission> tool_permissions = 9;
+  // Whether agents without an entry in agents may use it. True by
+  // default.
+  bool agents_default = 10;
+  // Per-agent switches by machine ID, which win over agents_default.
+  map<string, bool> agents = 11;
+  // The names of the credentials that are set; never their values.
+  repeated string credentials = 12;
+  AuthState auth = 13;
+  // Raised by every change, for optimistic updates.
+  int64 revision = 14;
+  google.protobuf.Timestamp create_time = 15;
+  google.protobuf.Timestamp update_time = 16;
+}
+
+// Approval is a call of an "ask" tool waiting for, or past, its owner's
+// decision.
+message Approval {
+  string id = 1;
+  string app_id = 2;
+  string install_id = 3;
+  string plugin_id = 4;
+  string tool = 5;
+  // The canonical JSON of the arguments the agent sent.
+  string arguments_json = 6;
+  // The SHA-256 digest of the tool and arguments, as dock computes it.
+  string digest = 7;
+  // The agent (machine ID) or user that made the call.
+  string caller_id = 8;
+  // The user whose approval it needs.
+  string owner_id = 9;
+  ApprovalState state = 10;
+  string reason = 11;
+  // The tool's result after an approved run, as MCP's CallToolResult JSON.
+  string result_json = 12;
+  string decided_by = 13;
+  google.protobuf.Timestamp create_time = 14;
+  google.protobuf.Timestamp decide_time = 15;
+  google.protobuf.Timestamp expire_time = 16;
+}
+
+// Source is a registry that berth reads plugins from.
+message Source {
+  string id = 1;
+  // The registry.json URL, https or a loopback http URL.
+  string url = 2;
+  // Where hosted packages are resolved when an entry names no tarball:
+  // an npm registry, such as https://registry.npmjs.org.
+  string npm_url = 3;
+  // A magpie dist index (index.json) to resolve from before npm.
+  string dist_url = 4;
+  // New versions from it are approved at once, without review.
+  bool trusted = 5;
+  google.protobuf.Timestamp sync_time = 6;
+  string sync_error = 7;
+}
+
+// AppPlugin is an app's decision on a plugin.
+message AppPlugin {
+  string app_id = 1;
+  string plugin_id = 2;
+  bool allowed = 3;
+  // The version its users install, or empty for the latest approved one.
+  string pinned_version = 4;
+  // Permissions that override the version's for every install in the app.
+  map<string, Permission> tool_permissions = 5;
+}
+
+// Options carries a plugin's options and is used where a request sets them.
+message Options {
+  google.protobuf.Struct values = 1;
+}

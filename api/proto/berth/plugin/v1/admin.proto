@@ -1,0 +1,286 @@
+syntax = "proto3";
+
+package berth.plugin.v1;
+
+import "berth/plugin/v1/plugins.proto";
+import "berth/plugin/v1/resources.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/empty.proto";
+import "google/protobuf/timestamp.proto";
+import "trans/v1/access.proto";
+
+option go_package = "github.com/luminyra/berth/api/gen/go/berth/plugin/v1;pluginv1";
+
+// AdminService is for trusted backends, never for users. Call it with
+// Authorization: Bearer <key>, a key from berth admin-key. An operator key
+// (operator_keys, scope berth.operator) runs the market: its registry
+// sources, versions and reviews, for every app berth serves. An app's admin
+// key (apps[].admin_keys, scope berth.admin) decides what that app's users
+// may install, and reads its approvals and audit trail.
+service AdminService {
+  // AddSource adds a registry.json that berth syncs.
+  rpc AddSource(AddSourceRequest) returns (Source) {
+    option (google.api.http) = {
+      post: "/v1/admin/sources"
+      body: "*"
+    };
+    option (trans.v1.access) = {scopes: "berth.operator"};
+  }
+
+  rpc ListSources(ListSourcesRequest) returns (ListSourcesResponse) {
+    option (google.api.http) = {get: "/v1/admin/sources"};
+    option (trans.v1.access) = {scopes: "berth.operator"};
+  }
+
+  // RemoveSource stops syncing a source. Its plugins and versions stay.
+  rpc RemoveSource(RemoveSourceRequest) returns (google.protobuf.Empty) {
+    option (google.api.http) = {delete: "/v1/admin/sources/{source_id}"};
+    option (trans.v1.access) = {scopes: "berth.operator"};
+  }
+
+  // SyncSource reads a source now: its registry, and for each entry the
+  // newest version, fetched, checked against its sha512 and stored.
+  rpc SyncSource(SyncSourceRequest) returns (SyncSourceResponse) {
+    option (google.api.http) = {
+      post: "/v1/admin/sources/{source_id}:sync"
+      body: "*"
+    };
+    option (trans.v1.access) = {scopes: "berth.operator"};
+  }
+
+  // ImportPackage adds a version of a hosted plugin from a tarball the
+  // caller uploads, such as a private package. Its integrity is computed.
+  rpc ImportPackage(ImportPackageRequest) returns (Version) {
+    option (google.api.http) = {
+      post: "/v1/admin/plugins:import"
+      body: "*"
+    };
+    option (trans.v1.access) = {scopes: "berth.operator"};
+  }
+
+  // AddRemotePlugin adds, or adds a version of, a remote plugin: an MCP
+  // server URL and its manifest.
+  rpc AddRemotePlugin(AddRemotePluginRequest) returns (Version) {
+    option (google.api.http) = {
+      post: "/v1/admin/plugins:addRemote"
+      body: "*"
+    };
+    option (trans.v1.access) = {scopes: "berth.operator"};
+  }
+
+  rpc ListVersions(ListVersionsRequest) returns (ListVersionsResponse) {
+    option (google.api.http) = {get: "/v1/admin/plugins/{plugin_id}/versions"};
+    option (trans.v1.access) = {scopes: "berth.operator"};
+  }
+
+  // ReviewVersion approves or rejects a version. A rejected version can no
+  // longer be installed, and its installs stop serving tools until they
+  // move to another version.
+  rpc ReviewVersion(ReviewVersionRequest) returns (Version) {
+    option (google.api.http) = {
+      post: "/v1/admin/plugins/{plugin_id}/versions/{version}:review"
+      body: "*"
+    };
+    option (trans.v1.access) = {scopes: "berth.operator"};
+  }
+
+  // ListCatalog lists every plugin of the market, whatever its review.
+  rpc ListCatalog(ListCatalogRequest) returns (ListCatalogResponse) {
+    option (google.api.http) = {get: "/v1/admin/plugins"};
+    option (trans.v1.access) = {scopes: "berth.operator"};
+  }
+
+  // SetAppPlugin allows or forbids a plugin in the key's app, pins its
+  // version and sets permissions for every install. Forbidding it stops
+  // every install of it in the app from serving.
+  rpc SetAppPlugin(SetAppPluginRequest) returns (AppPlugin) {
+    option (google.api.http) = {
+      put: "/v1/admin/app/plugins/{plugin_id}"
+      body: "*"
+    };
+    option (trans.v1.access) = {scopes: "berth.admin"};
+  }
+
+  rpc ListAppPlugins(ListAppPluginsRequest) returns (ListAppPluginsResponse) {
+    option (google.api.http) = {get: "/v1/admin/app/plugins"};
+    option (trans.v1.access) = {scopes: "berth.admin"};
+  }
+
+  // ListAppApprovals lists the app's approvals, newest first.
+  rpc ListAppApprovals(ListAppApprovalsRequest) returns (ListApprovalsResponse) {
+    option (google.api.http) = {get: "/v1/admin/app/approvals"};
+    option (trans.v1.access) = {scopes: "berth.admin"};
+  }
+
+  // DecideAppApproval decides an approval on the app backend's authority,
+  // such as after the owner answered a card in the app's own UI.
+  rpc DecideAppApproval(DecideAppApprovalRequest) returns (Approval) {
+    option (google.api.http) = {
+      post: "/v1/admin/app/approvals/{approval_id}:decide"
+      body: "*"
+    };
+    option (trans.v1.access) = {scopes: "berth.admin"};
+  }
+
+  // ListAudit pages through the app's audit trail, newest first.
+  // PublishEvent delivers an app event, such as message.created, to the
+  // installs of the users and the organization it names whose plugins
+  // subscribe to its type, as webhooks signed with each plugin's secret.
+  // Hosted plugins take no events yet.
+  rpc PublishEvent(PublishEventRequest) returns (PublishEventResponse) {
+    option (google.api.http) = {
+      post: "/v1/admin/app/events"
+      body: "*"
+    };
+    option (trans.v1.access) = {scopes: "berth.admin"};
+  }
+
+  rpc ListAudit(ListAuditRequest) returns (ListAuditResponse) {
+    option (google.api.http) = {get: "/v1/admin/app/audit"};
+    option (trans.v1.access) = {scopes: "berth.admin"};
+  }
+}
+
+message AddSourceRequest {
+  string url = 1;
+  string npm_url = 2;
+  string dist_url = 3;
+  bool trusted = 4;
+}
+
+message ListSourcesRequest {}
+
+message ListSourcesResponse {
+  repeated Source sources = 1;
+}
+
+message RemoveSourceRequest {
+  string source_id = 1;
+}
+
+message SyncSourceRequest {
+  string source_id = 1;
+}
+
+message SyncSourceResponse {
+  Source source = 1;
+  // The versions added, as <plugin>@<version>.
+  repeated string added = 2;
+  // Entries skipped, each with why.
+  repeated string skipped = 3;
+}
+
+message ImportPackageRequest {
+  // The plugin ID; empty derives it from the package name.
+  string plugin_id = 1;
+  // The npm tarball (.tgz).
+  bytes tarball = 2;
+  // When set, the tarball must match it.
+  string integrity = 3;
+  // Approve it at once.
+  bool approve = 4;
+}
+
+message AddRemotePluginRequest {
+  string plugin_id = 1;
+  string version = 2;
+  // The berth manifest as JSON: name, summary, url, auth, tools, pages.
+  string manifest_json = 3;
+  bool approve = 4;
+}
+
+message ListVersionsRequest {
+  string plugin_id = 1;
+}
+
+message ListVersionsResponse {
+  repeated Version versions = 1;
+}
+
+message ReviewVersionRequest {
+  string plugin_id = 1;
+  string version = 2;
+  Review review = 3;
+  string note = 4;
+}
+
+message ListCatalogRequest {}
+
+message ListCatalogResponse {
+  repeated Plugin plugins = 1;
+}
+
+message SetAppPluginRequest {
+  string plugin_id = 1;
+  bool allowed = 2;
+  string pinned_version = 3;
+  map<string, Permission> tool_permissions = 4;
+}
+
+message ListAppPluginsRequest {}
+
+message ListAppPluginsResponse {
+  repeated AppPlugin plugins = 1;
+}
+
+message ListAppApprovalsRequest {
+  // Only this state; unspecified lists every state.
+  ApprovalState state = 1;
+  int32 limit = 2;
+}
+
+message DecideAppApprovalRequest {
+  string approval_id = 1;
+  bool approve = 2;
+  string reason = 3;
+  // Who decided, for the audit trail, such as the owner's user ID.
+  string decided_by = 4;
+}
+
+message ListAuditRequest {
+  string cursor = 1;
+  int32 limit = 2;
+  // Only events about this install, or by this actor.
+  string install_id = 3;
+  string actor_id = 4;
+}
+
+message AuditEvent {
+  string id = 1;
+  google.protobuf.Timestamp occur_time = 2;
+  string actor_kind = 3;
+  string actor_id = 4;
+  // The user an agent acted for.
+  string on_behalf_of = 5;
+  string action = 6;
+  string resource_type = 7;
+  string resource_id = 8;
+  string outcome = 9;
+  string reason = 10;
+  string attrs_json = 11;
+}
+
+message ListAuditResponse {
+  repeated AuditEvent events = 1;
+  string next_cursor = 2;
+}
+
+message PublishEventRequest {
+  // The event type, such as message.created.
+  string type = 1;
+  // Identifies the event to plugins, which drop one they had; empty sets a
+  // new one.
+  string id = 2;
+  // The users whose installs get it, at most 100.
+  repeated string user_ids = 3;
+  // The organization whose installs get it.
+  string organization_id = 4;
+  // The event's data, a JSON value of at most 64 KiB.
+  string data_json = 5;
+}
+
+message PublishEventResponse {
+  // How many installs it was queued for.
+  int32 queued = 1;
+  string id = 2;
+}

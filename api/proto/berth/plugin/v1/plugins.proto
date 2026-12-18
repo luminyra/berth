@@ -1,0 +1,308 @@
+syntax = "proto3";
+
+package berth.plugin.v1;
+
+import "berth/plugin/v1/resources.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/empty.proto";
+import "google/protobuf/struct.proto";
+import "google/protobuf/timestamp.proto";
+import "trans/v1/access.proto";
+
+option go_package = "github.com/luminyra/berth/api/gen/go/berth/plugin/v1;pluginv1";
+
+// PluginService is for an app's users, with ward access tokens or a
+// gateway's signed identity: the plugins their app allows, their installs,
+// the credentials those need, the approvals waiting for them and the pages
+// they open. Every method acts for the caller alone; an organization's
+// installs need the caller's organization role admin or owner to change.
+service PluginService {
+  // ListPlugins lists the plugins the caller's app allows, with an approved
+  // version.
+  rpc ListPlugins(ListPluginsRequest) returns (ListPluginsResponse) {
+    option (google.api.http) = {get: "/v1/plugins"};
+    option (trans.v1.access) = {};
+  }
+
+  // GetPlugin returns a plugin the app allows and the version its users
+  // install.
+  rpc GetPlugin(GetPluginRequest) returns (GetPluginResponse) {
+    option (google.api.http) = {get: "/v1/plugins/{plugin_id}"};
+    option (trans.v1.access) = {};
+  }
+
+  // ListInstalls lists the caller's installs and, with organization set,
+  // the organization's.
+  rpc ListInstalls(ListInstallsRequest) returns (ListInstallsResponse) {
+    option (google.api.http) = {get: "/v1/installs"};
+    option (trans.v1.access) = {};
+  }
+
+  // InstallPlugin installs an allowed plugin for the caller or their
+  // organization. Installing it again returns the existing install.
+  rpc InstallPlugin(InstallPluginRequest) returns (Install) {
+    option (google.api.http) = {
+      post: "/v1/installs"
+      body: "*"
+    };
+    option (trans.v1.access) = {};
+  }
+
+  // UpdateInstall changes what is set; fields left out stay. With revision
+  // set, it fails with BERTH_CONFLICT when the install changed since.
+  rpc UpdateInstall(UpdateInstallRequest) returns (Install) {
+    option (google.api.http) = {
+      patch: "/v1/installs/{install_id}"
+      body: "*"
+    };
+    option (trans.v1.access) = {};
+  }
+
+  // UninstallPlugin removes an install, its credentials and its pending
+  // approvals.
+  rpc UninstallPlugin(UninstallPluginRequest) returns (google.protobuf.Empty) {
+    option (google.api.http) = {delete: "/v1/installs/{install_id}"};
+    option (trans.v1.access) = {};
+  }
+
+  // SetCredential stores a credential the plugin declares, sealed. It is
+  // never returned.
+  rpc SetCredential(SetCredentialRequest) returns (Install) {
+    option (google.api.http) = {
+      put: "/v1/installs/{install_id}/credentials/{name}"
+      body: "*"
+    };
+    option (trans.v1.access) = {};
+  }
+
+  // DeleteCredential removes a credential, or a sign-in's tokens.
+  rpc DeleteCredential(DeleteCredentialRequest) returns (Install) {
+    option (google.api.http) = {delete: "/v1/installs/{install_id}/credentials/{name}"};
+    option (trans.v1.access) = {};
+  }
+
+  // StartAuthorization begins an OAuth 2.1 sign-in to a remote plugin's
+  // server. Open authorization_url in a browser; berth's callback stores
+  // the tokens and redirects to return_url with ?berth_auth=ok or an
+  // error.
+  rpc StartAuthorization(StartAuthorizationRequest) returns (StartAuthorizationResponse) {
+    option (google.api.http) = {
+      post: "/v1/installs/{install_id}:authorize"
+      body: "*"
+    };
+    option (trans.v1.access) = {};
+  }
+
+  // ListApprovals lists the approvals that wait for the caller, newest
+  // first, or every state with all set.
+  rpc ListApprovals(ListApprovalsRequest) returns (ListApprovalsResponse) {
+    option (google.api.http) = {get: "/v1/approvals"};
+    option (trans.v1.access) = {};
+  }
+
+  // DecideApproval approves or denies a pending call. An approved call runs
+  // at once, as the agent that made it, and the response carries its
+  // result; the agent's next identical call gets the same result.
+  rpc DecideApproval(DecideApprovalRequest) returns (Approval) {
+    option (google.api.http) = {
+      post: "/v1/approvals/{approval_id}:decide"
+      body: "*"
+    };
+    option (trans.v1.access) = {};
+  }
+
+  // ListInstallTools lists the tools an install gives, as agents see them
+  // on the aggregated endpoint, with their effective permissions.
+  rpc ListInstallTools(ListInstallToolsRequest) returns (ListInstallToolsResponse) {
+    option (google.api.http) = {get: "/v1/installs/{install_id}/tools"};
+    option (trans.v1.access) = {};
+  }
+
+  // OpenPage returns the URL of a page of an install and a short-lived
+  // token that the host app hands the page through the bridge.
+  rpc OpenPage(OpenPageRequest) returns (OpenPageResponse) {
+    option (google.api.http) = {
+      post: "/v1/installs/{install_id}/pages/{page_id}:open"
+      body: "*"
+    };
+    option (trans.v1.access) = {};
+  }
+}
+
+message ListPluginsRequest {}
+
+message ListPluginsResponse {
+  repeated Plugin plugins = 1;
+}
+
+message GetPluginRequest {
+  string plugin_id = 1;
+}
+
+message GetPluginResponse {
+  Plugin plugin = 1;
+  // The version installs get.
+  Version version = 2;
+}
+
+message ListInstallsRequest {
+  // An organization the caller is in, whose installs to list too.
+  string organization_id = 1;
+}
+
+message ListInstallsResponse {
+  repeated Install installs = 1;
+}
+
+message InstallPluginRequest {
+  string plugin_id = 1;
+  // SCOPE_ORG installs for organization_id, which must be the caller's
+  // current organization. Unspecified is SCOPE_USER.
+  Scope scope = 2;
+  string organization_id = 3;
+  google.protobuf.Struct options = 4;
+  // Starts disabled when true.
+  bool disabled = 5;
+}
+
+message UpdateInstallRequest {
+  string install_id = 1;
+  optional bool enabled = 2;
+  // Moves to another approved version, or the newest with "latest".
+  optional string version = 3;
+  // Replaces the options.
+  google.protobuf.Struct options = 4;
+  // Sets these tools' permissions; PERMISSION_UNSPECIFIED clears one.
+  map<string, Permission> tool_permissions = 5;
+  optional bool agents_default = 6;
+  // Sets these agents' switches.
+  map<string, bool> agents = 7;
+  // Removes these agents' switches.
+  repeated string clear_agents = 8;
+  // The revision the change is based on; 0 skips the check.
+  int64 revision = 9;
+}
+
+message UninstallPluginRequest {
+  string install_id = 1;
+}
+
+message SetCredentialRequest {
+  string install_id = 1;
+  string name = 2;
+  string value = 3;
+}
+
+message DeleteCredentialRequest {
+  string install_id = 1;
+  string name = 2;
+}
+
+message StartAuthorizationRequest {
+  string install_id = 1;
+  // Where the browser goes after the sign-in. It must start with one of the
+  // app's return_urls.
+  string return_url = 2;
+}
+
+message StartAuthorizationResponse {
+  string authorization_url = 1;
+  google.protobuf.Timestamp expire_time = 2;
+}
+
+message ListApprovalsRequest {
+  // Every state, not only pending ones.
+  bool all = 1;
+  int32 limit = 2;
+}
+
+message ListApprovalsResponse {
+  repeated Approval approvals = 1;
+}
+
+message DecideApprovalRequest {
+  string approval_id = 1;
+  bool approve = 2;
+  // Shown to the agent on a denial.
+  string reason = 3;
+}
+
+message ListInstallToolsRequest {
+  string install_id = 1;
+}
+
+message ListInstallToolsResponse {
+  // Each tool's name is plugin__tool, and its permission the one that
+  // applies to agents' calls.
+  repeated Tool tools = 1;
+}
+
+message OpenPageRequest {
+  string install_id = 1;
+  string page_id = 2;
+}
+
+message OpenPageResponse {
+  // The page's URL on berth's page origin. Load it in an iframe with
+  // sandbox="allow-scripts" or a webview, then post the init message.
+  string url = 1;
+  // The bridge token, for the init message only.
+  string token = 2;
+  // Where the bridge calls berth: <api>/v1/bridge.
+  string bridge_url = 3;
+  google.protobuf.Timestamp expire_time = 4;
+  // The reads the page declared; the host answers no other.
+  repeated string permissions = 5;
+  google.protobuf.Struct options = 6;
+}
+
+// BridgeService is called by plugin pages, through bridge.js, with the
+// bridge token of OpenPage, a seal token whose scope berth.bridge admits
+// one install's page of one user and nothing else.
+service BridgeService {
+  // CallTool calls a tool of the page's own plugin as the page's user.
+  // Permissions apply: a tool set to ask fails with BERTH_NEEDS_APPROVAL
+  // rather than wait, since the user is the one asking.
+  rpc CallTool(CallToolRequest) returns (CallToolResponse) {
+    option (google.api.http) = {
+      post: "/v1/bridge/tools/{tool}:call"
+      body: "*"
+    };
+    option (trans.v1.access) = {scopes: "berth.bridge"};
+  }
+
+  // GetOptions returns the install's options.
+  rpc GetOptions(GetOptionsRequest) returns (Options) {
+    option (google.api.http) = {get: "/v1/bridge/options"};
+    option (trans.v1.access) = {scopes: "berth.bridge"};
+  }
+
+  // SetOptions replaces the install's options.
+  rpc SetOptions(SetOptionsRequest) returns (Options) {
+    option (google.api.http) = {
+      put: "/v1/bridge/options"
+      body: "*"
+    };
+    option (trans.v1.access) = {scopes: "berth.bridge"};
+  }
+}
+
+message CallToolRequest {
+  string tool = 1;
+  google.protobuf.Struct arguments = 2;
+}
+
+message CallToolResponse {
+  // MCP's CallToolResult, as JSON.
+  string result_json = 1;
+  bool is_error = 2;
+  // The text of the result's text blocks, joined.
+  string text = 3;
+  google.protobuf.Struct structured = 4;
+}
+
+message GetOptionsRequest {}
+
+message SetOptionsRequest {
+  google.protobuf.Struct values = 1;
+}

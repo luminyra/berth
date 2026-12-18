@@ -1,0 +1,18 @@
+# Changelog
+
+All notable changes to this project are documented in this file. The format
+is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this
+project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+### Added
+
+- The plugin platform: remote plugins (MCP servers with a manifest, bearer, header or OAuth 2.1 sign-in) and hosted plugins (npm packages in magpie's community format, run by a Bun host in isle sandboxes or local processes).
+- The market: registry sources with npm and dist-index resolution, sha512 integrity checks, reviews, imports of tarballs, and each app's allowlist, pins and tool permission overrides (`AdminService`, for operator and app admin keys from `berth admin-key`).
+- Installs per user or organization, with options, sealed credentials, tool permissions (allow, ask, deny) and per-agent switches (`PluginService`).
+- The agents' MCP endpoints: `/mcp`, with `<plugin>__<tool>` names, and `/mcp/plugins/{plugin}`, for ward machines acting for their owner, with rate limits and an audit trail.
+- Approvals of `ask` calls, decided by the owner or the app's backend and run once.
+- Plugin pages on an origin of their own, with `bridge.js` (also as `_magpie/bridge.js`) and `BridgeService`.
+- Webhooks to the app's backend (`install.*`, `approval.*`) and app events to remote plugins' hooks (`PublishEvent`).
+- The modules `event`, the webhook types, and `sdk`, a Go client and webhook handler.

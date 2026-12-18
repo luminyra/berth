@@ -1,0 +1,516 @@
+package plugins
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"net/url"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/luminyra/berth/internal/domain/plugin"
+	"github.com/luminyra/errs"
+	"github.com/luminyra/veto"
+	"github.com/luminyra/writ"
+)
+
+// maxOptions bounds an install's options, as JSON.
+const maxOptions = 64 << 10
+
+// InstallRequest installs a plugin for the caller or their organization.
+type InstallRequest struct {
+	Caller   Caller
+	PluginID string
+	Scope    plugin.Scope
+	// Owner is the organization of an org install; a user install is the
+	// caller's own.
+	Owner   string
+	Options map[string]any
+	// Disabled installs it switched off.
+	Disabled bool
+}
+
+// Validate checks the request.
+func (r InstallRequest) Validate() error {
+	return veto.All(
+		veto.Field("plugin_id", r.PluginID, veto.Required, veto.MaxRunes(32)),
+		veto.Field("scope", string(r.Scope), veto.OneOf("", string(plugin.UserScope), string(plugin.OrgScope))),
+	)
+}
+
+// UpdateRequest changes an install.
+type UpdateRequest struct {
+	Caller    Caller
+	InstallID string
+	Change    plugin.Change
+	// Revision, when set, is the revision the caller read; the update fails
+	// with a conflict when the install moved on.
+	Revision int64
+}
+
+// Validate checks the request.
+func (r UpdateRequest) Validate() error {
+	return veto.All(
+		veto.Field("install_id", r.InstallID, veto.Required),
+		veto.Field("agents", len(r.Change.Agents)+len(r.Change.ClearAgents), veto.Max(1000)),
+		veto.Field("tool_permissions", len(r.Change.Permissions), veto.Max(500)),
+	)
+}
+
+// UninstallRequest removes an install.
+type UninstallRequest struct {
+	Caller    Caller
+	InstallID string
+}
+
+// Validate checks the request.
+func (r UninstallRequest) Validate() error {
+	return veto.Field("install_id", r.InstallID, veto.Required)
+}
+
+// InstallInfo is an install with what its owner sees of it.
+type InstallInfo struct {
+	Install *plugin.Install
+	Version plugin.Version
+	// Credentials names the credentials that are set.
+	Credentials []string
+	// SignedIn reports an OAuth sign-in.
+	SignedIn bool
+}
+
+// Install installs a plugin.
+func (s *Service) Install(ctx context.Context, r InstallRequest) (*plugin.Install, error) {
+	return s.install.Handle(ctx, r)
+}
+
+// UpdateInstall changes an install.
+func (s *Service) UpdateInstall(ctx context.Context, r UpdateRequest) (*plugin.Install, error) {
+	return s.update.Handle(ctx, r)
+}
+
+// Uninstall removes an install, with its credentials and approvals.
+func (s *Service) Uninstall(ctx context.Context, r UninstallRequest) error {
+	_, err := s.uninstall.Handle(ctx, r)
+	return err
+}
+
+func (s *Service) handleInstall(ctx context.Context, r InstallRequest) (*plugin.Install, error) {
+	c := r.Caller
+	scope := cmpOr(string(r.Scope), string(plugin.UserScope))
+	owner := c.User
+	switch plugin.Scope(scope) {
+	case plugin.UserScope:
+		if c.Agent != "" || c.User == "" {
+			return nil, errs.Wrap(plugin.ErrForbidden, "only a user installs plugins")
+		}
+	case plugin.OrgScope:
+		owner = cmpOr(r.Owner, c.Org)
+		if !c.OrgAdmin(owner) {
+			return nil, errs.Wrap(plugin.ErrForbidden, "only an organization's owners and admins install its plugins")
+		}
+	}
+	_, v, err := s.offered(ctx, c.App, r.PluginID)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := s.o.Store.FindInstall(ctx, c.App, plugin.Scope(scope), owner, r.PluginID); err == nil {
+		return nil, errs.Wrap(plugin.ErrConflict, "the plugin is installed already", errs.Public.Attr("The plugin is installed already."))
+	} else if !errors.Is(err, plugin.ErrNotFound) {
+		return nil, err
+	}
+	options, err := mergeOptions(v.Manifest.Options, r.Options)
+	if err != nil {
+		return nil, err
+	}
+	in := plugin.NewInstall(s.o.IDs.New(), c.App, plugin.Scope(scope), owner, r.PluginID, v.Version, options, !r.Disabled, c.Actor(), s.now())
+	if err := s.o.Store.SaveInstall(ctx, in); err != nil {
+		return nil, err
+	}
+	s.audit(ctx, AuditEvent{App: c.App, ActorKind: actorKind(c), ActorID: c.Actor(), Action: "install.create",
+		Resource: "install", ResourceID: in.ID(), Outcome: "success", Attrs: map[string]any{"plugin": in.PluginID, "version": in.Version, "scope": scope}})
+	return in, nil
+}
+
+func (s *Service) handleUpdate(ctx context.Context, r UpdateRequest) (*plugin.Install, error) {
+	c := r.Caller
+	in, err := s.changeable(ctx, c, r.InstallID)
+	if err != nil {
+		return nil, err
+	}
+	if r.Revision != 0 && r.Revision != in.Root.Version() {
+		return nil, writ.Conflict("install", in.ID(), r.Revision)
+	}
+	if r.Change.Empty() {
+		return in, nil
+	}
+	ch := r.Change
+	version := in.Version
+	if ch.Version != nil && *ch.Version != in.Version {
+		_, offered, err := s.offered(ctx, c.App, in.PluginID)
+		if err != nil {
+			return nil, err
+		}
+		v, err := s.o.Store.Version(ctx, in.PluginID, *ch.Version)
+		if err != nil {
+			return nil, err
+		}
+		if !v.Installable() {
+			return nil, plugin.ErrNotApproved
+		}
+		if a, ok, _ := s.o.Store.AppPlugin(ctx, c.App, in.PluginID); ok && a.Pinned != "" && a.Pinned != offered.Version {
+			return nil, plugin.Invalid("version", "the app pins version "+a.Pinned)
+		}
+		version = v.Version
+	}
+	v, err := s.o.Store.Version(ctx, in.PluginID, version)
+	if err != nil {
+		return nil, err
+	}
+	if ch.Options != nil {
+		if ch.Options, err = mergeOptions(v.Manifest.Options, ch.Options); err != nil {
+			return nil, err
+		}
+	}
+	for tool, p := range ch.Permissions {
+		if !plugin.ValidTool(tool) || p > plugin.Deny {
+			return nil, plugin.Invalid("tool_permissions", "names a tool that is not valid: "+tool)
+		}
+		if _, ok := v.Manifest.Tool(tool); !ok && len(v.Manifest.Tools) > 0 {
+			return nil, plugin.Invalid("tool_permissions", "the plugin has no tool "+tool)
+		}
+	}
+	in.Apply(ch, c.Actor(), s.now())
+	if err := s.o.Store.SaveInstall(ctx, in); err != nil {
+		return nil, err
+	}
+	s.tools.forget(in.PluginID)
+	s.audit(ctx, AuditEvent{App: c.App, ActorKind: actorKind(c), ActorID: c.Actor(), Action: "install.update",
+		Resource: "install", ResourceID: in.ID(), Outcome: "success", Attrs: map[string]any{"plugin": in.PluginID, "version": in.Version, "enabled": in.Enabled}})
+	return in, nil
+}
+
+func (s *Service) handleUninstall(ctx context.Context, r UninstallRequest) (struct{}, error) {
+	c := r.Caller
+	in, err := s.changeable(ctx, c, r.InstallID)
+	if err != nil {
+		return struct{}{}, err
+	}
+	in.Remove(c.Actor(), s.now())
+	if err := s.o.Store.DeleteApprovals(ctx, in.ID()); err != nil {
+		return struct{}{}, err
+	}
+	if err := s.o.Store.DeleteInstall(ctx, in); err != nil {
+		return struct{}{}, err
+	}
+	s.tools.forget(in.PluginID)
+	s.audit(ctx, AuditEvent{App: c.App, ActorKind: actorKind(c), ActorID: c.Actor(), Action: "install.delete",
+		Resource: "install", ResourceID: in.ID(), Outcome: "success", Attrs: map[string]any{"plugin": in.PluginID}})
+	return struct{}{}, nil
+}
+
+// readable returns an install the caller may see: their own, or their
+// organization's.
+func (s *Service) readable(ctx context.Context, c Caller, id string) (*plugin.Install, error) {
+	in, err := s.o.Store.Install(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if in.App != c.App {
+		return nil, plugin.ErrNotFound
+	}
+	switch {
+	case in.Scope == plugin.UserScope && in.Owner == c.User && c.User != "":
+	case in.Scope == plugin.OrgScope && in.Owner == c.Org && c.Org != "":
+	default:
+		return nil, plugin.ErrNotFound
+	}
+	return in, nil
+}
+
+// changeable returns an install the caller may change: their own, or, for
+// an owner or admin, their organization's. Agents change none.
+func (s *Service) changeable(ctx context.Context, c Caller, id string) (*plugin.Install, error) {
+	in, err := s.readable(ctx, c, id)
+	if err != nil {
+		return nil, err
+	}
+	if c.Agent != "" || in.Scope == plugin.OrgScope && !c.OrgAdmin(in.Owner) {
+		return nil, errs.Wrap(plugin.ErrForbidden, "the caller may not change install "+id)
+	}
+	return in, nil
+}
+
+// ListInstalls lists the caller's installs and their organization's.
+func (s *Service) ListInstalls(ctx context.Context, c Caller) ([]InstallInfo, error) {
+	owners := s.owners(c)
+	if len(owners) == 0 {
+		return nil, nil
+	}
+	installs, err := s.o.Store.Installs(ctx, c.App, owners...)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]InstallInfo, 0, len(installs))
+	for _, in := range installs {
+		info, err := s.info(ctx, in)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, info)
+	}
+	return out, nil
+}
+
+// GetInstall returns one of the caller's installs.
+func (s *Service) GetInstall(ctx context.Context, c Caller, id string) (InstallInfo, error) {
+	in, err := s.readable(ctx, c, id)
+	if err != nil {
+		return InstallInfo{}, err
+	}
+	return s.info(ctx, in)
+}
+
+func (s *Service) info(ctx context.Context, in *plugin.Install) (InstallInfo, error) {
+	v, err := s.o.Store.Version(ctx, in.PluginID, in.Version)
+	if err != nil {
+		return InstallInfo{}, err
+	}
+	creds, err := s.o.Store.Credentials(ctx, in.ID())
+	if err != nil {
+		return InstallInfo{}, err
+	}
+	info := InstallInfo{Install: in, Version: v}
+	for name := range creds {
+		if name == plugin.OAuthName {
+			info.SignedIn = true
+			continue
+		}
+		info.Credentials = append(info.Credentials, name)
+	}
+	slices.Sort(info.Credentials)
+	return info, nil
+}
+
+// owners are whose installs serve the caller: their own, then their
+// organization's.
+func (s *Service) owners(c Caller) []Owner {
+	var owners []Owner
+	if c.User != "" {
+		owners = append(owners, Owner{Scope: plugin.UserScope, ID: c.User})
+	}
+	if c.Org != "" {
+		owners = append(owners, Owner{Scope: plugin.OrgScope, ID: c.Org})
+	}
+	return owners
+}
+
+// SetCredential keeps a credential of an install, sealed.
+func (s *Service) SetCredential(ctx context.Context, c Caller, installID, name, value string) error {
+	in, err := s.changeable(ctx, c, installID)
+	if err != nil {
+		return err
+	}
+	v, err := s.o.Store.Version(ctx, in.PluginID, in.Version)
+	if err != nil {
+		return err
+	}
+	if _, ok := v.Manifest.Credential(name); !ok {
+		return plugin.Invalid("name", "the plugin takes no credential "+name)
+	}
+	if value == "" || len(value) > 16<<10 {
+		return plugin.Invalid("value", "must be 1 to 16384 bytes")
+	}
+	if err := s.o.Store.SetCredential(ctx, in.ID(), name, s.o.Sealer.Seal(value, credentialAD(in.ID(), name))); err != nil {
+		return err
+	}
+	s.tools.forget(in.PluginID)
+	s.audit(ctx, AuditEvent{App: c.App, ActorKind: actorKind(c), ActorID: c.Actor(), Action: "credential.set",
+		Resource: "install", ResourceID: in.ID(), Outcome: "success", Attrs: map[string]any{"name": name}})
+	return nil
+}
+
+// DeleteCredential forgets a credential, or the OAuth sign-in under the
+// name "oauth".
+func (s *Service) DeleteCredential(ctx context.Context, c Caller, installID, name string) error {
+	in, err := s.changeable(ctx, c, installID)
+	if err != nil {
+		return err
+	}
+	if err := s.o.Store.DeleteCredential(ctx, in.ID(), name); err != nil {
+		return err
+	}
+	s.tools.forget(in.PluginID)
+	s.audit(ctx, AuditEvent{App: c.App, ActorKind: actorKind(c), ActorID: c.Actor(), Action: "credential.delete",
+		Resource: "install", ResourceID: in.ID(), Outcome: "success", Attrs: map[string]any{"name": name}})
+	return nil
+}
+
+func credentialAD(installID, name string) string { return "credential:" + installID + ":" + name }
+
+// credentials opens an install's credentials. The OAuth sign-in is not
+// among them.
+func (s *Service) credentials(ctx context.Context, installID string) (map[string]string, map[string]string, error) {
+	sealed, err := s.o.Store.Credentials(ctx, installID)
+	if err != nil {
+		return nil, nil, err
+	}
+	open := make(map[string]string, len(sealed))
+	for name, v := range sealed {
+		if name == plugin.OAuthName {
+			continue
+		}
+		plain, err := s.o.Sealer.Open(v, credentialAD(installID, name))
+		if err != nil {
+			return nil, nil, errs.Wrap(plugin.ErrCredentials, "credential "+name+" does not open: "+err.Error())
+		}
+		open[name] = plain
+	}
+	return open, sealed, nil
+}
+
+// signInTTL bounds a sign-in in progress.
+const signInTTL = 10 * time.Minute
+
+// StartAuthorization begins the OAuth sign-in of a remote plugin's install
+// and returns the URL to open. The sign-in returns to returnURL, which
+// must start with one of the app's return URLs.
+func (s *Service) StartAuthorization(ctx context.Context, c Caller, installID, returnURL string) (string, error) {
+	if s.o.OAuth == nil || s.o.CallbackURL == "" {
+		return "", errs.Wrap(plugin.ErrUnsupported, "OAuth sign-ins are not configured")
+	}
+	in, err := s.changeable(ctx, c, installID)
+	if err != nil {
+		return "", err
+	}
+	policy, err := s.policy(c.App)
+	if err != nil {
+		return "", err
+	}
+	if returnURL != "" && !slices.ContainsFunc(policy.ReturnURLs, func(p string) bool { return strings.HasPrefix(returnURL, p) }) {
+		return "", plugin.Invalid("return_url", "is not one of the app's return URLs")
+	}
+	v, err := s.o.Store.Version(ctx, in.PluginID, in.Version)
+	if err != nil {
+		return "", err
+	}
+	if !v.Manifest.NeedsSignIn() {
+		return "", plugin.Invalid("install_id", "the plugin takes no sign-in")
+	}
+	state := rand.Text()
+	u, flow, err := s.o.OAuth.Begin(ctx, v.Manifest.Server, s.o.CallbackURL, state)
+	if err != nil {
+		return "", errs.Wrap(plugin.ErrAuthorization, err.Error())
+	}
+	err = s.o.Store.SaveAuthState(ctx, AuthState{
+		State: state, InstallID: in.ID(), App: c.App, User: c.User, ReturnURL: returnURL,
+		Flow: s.o.Sealer.Seal(string(flow), "oauth-flow:"+state), ExpiresAt: s.now().Add(signInTTL),
+	})
+	return u, err
+}
+
+// CompleteAuthorization finishes a sign-in from the authorization server's
+// callback and returns where to send the browser.
+func (s *Service) CompleteAuthorization(ctx context.Context, state, code, failure string) (string, error) {
+	st, err := s.o.Store.TakeAuthState(ctx, state)
+	if err != nil {
+		return "", errs.Wrap(plugin.ErrAuthorization, "unknown sign-in state")
+	}
+	back := func(outcome string) string {
+		if st.ReturnURL == "" {
+			return ""
+		}
+		u, err := url.Parse(st.ReturnURL)
+		if err != nil {
+			return ""
+		}
+		q := u.Query()
+		q.Set("berth_install", st.InstallID)
+		q.Set("berth_auth", outcome)
+		u.RawQuery = q.Encode()
+		return u.String()
+	}
+	if !s.now().Before(st.ExpiresAt) {
+		return back("expired"), errs.Wrap(plugin.ErrAuthorization, "the sign-in expired")
+	}
+	if failure != "" || code == "" {
+		return back("denied"), errs.Wrap(plugin.ErrAuthorization, "the authorization server refused: "+failure)
+	}
+	flow, err := s.o.Sealer.Open(st.Flow, "oauth-flow:"+state)
+	if err != nil {
+		return back("failed"), errs.Wrap(plugin.ErrAuthorization, err.Error())
+	}
+	tok, err := s.o.OAuth.Exchange(ctx, []byte(flow), code)
+	if err != nil {
+		return back("failed"), errs.Wrap(plugin.ErrAuthorization, err.Error())
+	}
+	if err := s.saveToken(ctx, st.InstallID, tok); err != nil {
+		return back("failed"), err
+	}
+	s.tools.forgetInstall(st.InstallID)
+	s.audit(ctx, AuditEvent{App: st.App, ActorKind: "user", ActorID: st.User, Action: "install.sign_in",
+		Resource: "install", ResourceID: st.InstallID, Outcome: "success"})
+	return back("ok"), nil
+}
+
+func (s *Service) saveToken(ctx context.Context, installID string, t Token) error {
+	raw, err := json.Marshal(t)
+	if err != nil {
+		return err
+	}
+	return s.o.Store.SetCredential(ctx, installID, plugin.OAuthName, s.o.Sealer.Seal(string(raw), credentialAD(installID, plugin.OAuthName)))
+}
+
+// token returns an install's OAuth access token, renewed when it is about
+// to expire, or "" without a sign-in.
+func (s *Service) token(ctx context.Context, installID string, sealed map[string]string) (string, error) {
+	v, ok := sealed[plugin.OAuthName]
+	if !ok {
+		return "", nil
+	}
+	raw, err := s.o.Sealer.Open(v, credentialAD(installID, plugin.OAuthName))
+	if err != nil {
+		return "", errs.Wrap(plugin.ErrCredentials, err.Error())
+	}
+	var t Token
+	if err := json.Unmarshal([]byte(raw), &t); err != nil {
+		return "", errs.Wrap(plugin.ErrCredentials, err.Error())
+	}
+	if t.Expiry.IsZero() || s.now().Add(time.Minute).Before(t.Expiry) {
+		return t.Access, nil
+	}
+	if t.Refresh == "" || s.o.OAuth == nil {
+		return "", errs.Wrap(plugin.ErrCredentials, "the sign-in expired", errs.Public.Attr("The plugin's sign-in expired. Sign in again."))
+	}
+	nt, err := s.o.OAuth.Refresh(ctx, t)
+	if err != nil {
+		return "", errs.Wrap(plugin.ErrCredentials, "refresh: "+err.Error(), errs.Public.Attr("The plugin's sign-in expired. Sign in again."))
+	}
+	if err := s.saveToken(ctx, installID, nt); err != nil {
+		return "", err
+	}
+	return nt.Access, nil
+}
+
+// mergeOptions sets options over the defaults the manifest declares.
+func mergeOptions(defaults, set map[string]any) (map[string]any, error) {
+	out := make(map[string]any, len(defaults)+len(set))
+	for k, v := range defaults {
+		out[k] = v
+	}
+	for k, v := range set {
+		if k == "" || len(k) > 64 {
+			return nil, plugin.Invalid("options", "option names are 1 to 64 characters")
+		}
+		out[k] = v
+	}
+	raw, err := json.Marshal(out)
+	if err != nil {
+		return nil, plugin.Invalid("options", err.Error())
+	}
+	if len(raw) > maxOptions {
+		return nil, plugin.Invalid("options", "are larger than 64 KiB")
+	}
+	return out, nil
+}

@@ -1,0 +1,88 @@
+# berth's configuration for deploy/compose.yaml. dev.sh copies it to
+# berth.local.toml with a fresh database password and fresh keys; fill in
+# the app from ward, then run make dev. Every setting can also be set with
+# a BERTH_ variable, such as BERTH_DATABASE_PASSWORD; berth -h lists them.
+
+# The ward apps berth serves, each with its own users, installs and policy.
+[[apps]]
+id = ""
+# open: users may install every approved plugin the app has not forbidden;
+# closed: only those AdminService.SetAppPlugin allowed.
+plugins = "closed"
+# What tools ask of their owner when nothing else decides: allow, ask or deny.
+default_permission = "ask"
+# Where plugin sign-ins may return to, as prefixes.
+return_urls = ["http://localhost:3000/"]
+# Origins that may frame plugin pages; a native webview needs none.
+frame_ancestors = []
+# The app backend's keys: berth admin-key -name backend prints one and its
+# record. Only the hash is kept here.
+# admin_keys = [{ name = "backend", id = "", hash = "" }]
+# Optional: the app's sk_ secret key, with [ward] below, to find the owner
+# of a machine whose token does not say.
+# secret_key = ""
+# Optional: where berth tells the backend of installs and approvals, signed
+# with Standard Webhooks secrets.
+# webhook = { url = "http://host.docker.internal:3000/hooks/berth", secrets = ["whsec_..."] }
+
+# The operators who run the market: berth admin-key -name ops -operator.
+# operators = [{ name = "ops", id = "", hash = "" }]
+
+[auth]
+issuer = "http://localhost:8081"
+# Optional: where to fetch the keys when <issuer>/.well-known/jwks.json is
+# not reachable from berth, as here from inside Compose.
+jwks_url = "http://host.docker.internal:8081/.well-known/jwks.json"
+gateway_secrets = []
+
+# Only for a local ward; production keys come over HTTPS.
+[auth.jwks]
+allow_http = true
+
+[database]
+url = "postgres://berth@postgres:5432/berth?sslmode=disable"
+password = ""
+
+[http]
+addr = ":8080"
+# How clients reach the API, the MCP endpoints and the OAuth callback.
+public_url = "http://localhost:8080"
+
+[grpc]
+addr = ":9090"
+
+[internal]
+addr = ":9100"
+
+[pages]
+addr = ":8081"
+# Plugin pages' origin: another site than the app's and the API's.
+public_url = "http://127.0.0.1:8081"
+
+[secrets]
+# Seals credentials and OAuth tokens: "id:<base64 32 bytes>", newest first.
+keyring = ""
+# Signs pages' bridge tokens: base64 of 32 bytes.
+bridge_key = ""
+
+[storage]
+# Package tarballs and page files. One replica may keep them in a
+# directory; replicas share a bucket:
+# bucket = { endpoint = "...", bucket = "berth", access_key_id = "...", secret_access_key = "..." }
+dir = "/var/lib/berth"
+
+[hosted]
+# isle runs hosted plugins in sandboxes, for plugins from anyone; process
+# runs them as local Bun processes, for development and trusted plugins
+# only; off runs none, and berth serves remote plugins alone.
+runtime = "off"
+
+# [hosted.isle]
+# origin = "https://opensandbox.example"
+# api_key = ""
+# image = "registry.example/berth-host:1"   # deploy/host.Dockerfile
+# cell_url = "http://berth:9100/cell"       # berth's internal listener, as sandboxes reach it
+# network = "restricted"
+
+[market]
+sync_every = "1h"
