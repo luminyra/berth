@@ -24,9 +24,9 @@ require (
 	github.com/luminyra/sl v0.7.0
 	github.com/luminyra/srv v0.8.1
 	github.com/luminyra/tick v0.3.0
-	github.com/luminyra/trans v0.7.0
-	github.com/luminyra/trans/rest v0.6.0
-	github.com/luminyra/trans/rpc v0.7.0
+	github.com/luminyra/trans v0.7.1
+	github.com/luminyra/trans/rest v0.6.1
+	github.com/luminyra/trans/rpc v0.7.1
 	github.com/luminyra/veto v0.3.2
 	github.com/luminyra/wake v0.2.1
 	github.com/luminyra/ward/api v0.4.0

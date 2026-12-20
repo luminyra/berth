@@ -19,6 +19,7 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Calls to remote MCP servers follow no redirects: a custom credential header, and a 307 or 308 request body, would go along.
 - The cell API no longer compares the ticket in the path with the `Authorization` header, both the caller's; the ticket alone is the credential, as before in effect.
 - The pages listener sets write and idle timeouts.
+- Requires trans v0.7.1, trans/rpc v0.7.1 and trans/rest v0.6.1: a request with several authorization values is refused before berth's authenticator sees it.
 
 ### Fixed
 
