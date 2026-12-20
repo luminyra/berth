@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"strings"
 	"sync/atomic"
+	"time"
 
 	"github.com/luminyra/berth/internal/application/plugins"
 	"github.com/luminyra/berth/internal/domain/plugin"
@@ -83,11 +84,19 @@ func (c *Client) open(ctx context.Context, t plugins.Target) (*session, error) {
 	return s, nil
 }
 
-func (s *session) close() {
+// closeTimeout bounds ending a session, which the caller's result waits
+// for.
+const closeTimeout = 5 * time.Second
+
+// close ends the session on the server, for a few seconds at most, even
+// when ctx is done.
+func (s *session) close(ctx context.Context) {
 	if s.id == "" {
 		return
 	}
-	req, err := http.NewRequest(http.MethodDelete, s.url, nil)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), closeTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, s.url, nil)
 	if err != nil {
 		return
 	}
@@ -228,7 +237,7 @@ func (c *Client) Tools(ctx context.Context, t plugins.Target) ([]plugin.Tool, er
 	if err != nil {
 		return nil, err
 	}
-	defer s.close()
+	defer s.close(ctx)
 	var out []plugin.Tool
 	cursor := ""
 	for range 20 {
@@ -274,7 +283,7 @@ func (c *Client) Call(ctx context.Context, t plugins.Target, tool string, args j
 	if err != nil {
 		return nil, err
 	}
-	defer s.close()
+	defer s.close(ctx)
 	if len(args) == 0 {
 		args = json.RawMessage("{}")
 	}

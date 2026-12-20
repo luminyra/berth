@@ -18,7 +18,7 @@ const (
 	ApprovalDone    ApprovalState = "done"
 	ApprovalFailed  ApprovalState = "failed"
 	ApprovalExpired ApprovalState = "expired"
-	// approvalRunning is held while the approved call runs, so that two
+	// ApprovalRunning is held while the approved call runs, so that two
 	// approvers cannot run it twice.
 	ApprovalRunning ApprovalState = "running"
 )
@@ -141,6 +141,16 @@ func (a *Approval) Finish(result json.RawMessage, failed bool, now time.Time) {
 	}
 	a.DecidedAt = now
 	a.record(now)
+}
+
+// Abandon fails an approved run that never finished, such as when its
+// replica stopped midway. It fails with ErrDecided unless the run is on.
+func (a *Approval) Abandon(result json.RawMessage, now time.Time) error {
+	if a.State != ApprovalRunning {
+		return ErrDecided
+	}
+	a.Finish(result, true, now)
+	return nil
 }
 
 func (a *Approval) record(now time.Time) {

@@ -47,6 +47,9 @@ type Store interface {
 
 	SetCredential(ctx context.Context, installID, name, sealed string) error
 	Credentials(ctx context.Context, installID string) (map[string]string, error)
+	// LockCredential reads a sealed credential for update, in a
+	// transaction, failing with plugin.ErrNotFound when it is not set.
+	LockCredential(ctx context.Context, installID, name string) (string, error)
 	DeleteCredential(ctx context.Context, installID, name string) error
 
 	SaveAuthState(ctx context.Context, s AuthState) error
@@ -63,6 +66,11 @@ type Store interface {
 	Approvals(ctx context.Context, f ApprovalFilter) ([]*plugin.Approval, error)
 	// ExpiredApprovals returns pending approvals past their time.
 	ExpiredApprovals(ctx context.Context, now time.Time, limit int) ([]*plugin.Approval, error)
+	// StaleApprovals returns running approvals decided before before.
+	StaleApprovals(ctx context.Context, before time.Time, limit int) ([]*plugin.Approval, error)
+	// LockCall holds a caller's call through an endpoint until the
+	// transaction ends, so that only one approval opens for it.
+	LockCall(ctx context.Context, caller, endpoint, digest string) error
 	DeleteApprovals(ctx context.Context, installID string) error
 }
 

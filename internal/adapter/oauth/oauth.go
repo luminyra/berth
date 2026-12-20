@@ -15,7 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"maps"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -119,9 +119,29 @@ func (c Client) metadata(ctx context.Context, issuer string) (serverMeta, error)
 	return m, fmt.Errorf("authorization server %s has no metadata", issuer)
 }
 
+// secure fails unless raw is an https URL, or one on the loopback
+// interface, where plain http stays on the machine.
+func secure(what, raw string) (*url.URL, error) {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return nil, fmt.Errorf("the %s: %w", what, err)
+	}
+	if u.Scheme == "https" && u.Host != "" {
+		return u, nil
+	}
+	host := u.Hostname()
+	if ip := net.ParseIP(host); u.Scheme == "http" && (host == "localhost" || ip != nil && ip.IsLoopback()) {
+		return u, nil
+	}
+	return nil, fmt.Errorf("the %s is not https", what)
+}
+
 func (c Client) register(ctx context.Context, m serverMeta, redirectURI string) (id, secret string, err error) {
 	if m.RegistrationEndpoint == "" {
 		return "", "", errors.New("the authorization server takes no dynamic registration and the manifest names no client")
+	}
+	if _, err := secure("registration endpoint", m.RegistrationEndpoint); err != nil {
+		return "", "", err
 	}
 	body, _ := json.Marshal(map[string]any{
 		"client_name": c.Name, "redirect_uris": []string{redirectURI}, "grant_types": []string{"authorization_code", "refresh_token"},
@@ -160,6 +180,18 @@ func (c Client) Begin(ctx context.Context, s *plugin.Server, redirectURI, state 
 	if err != nil {
 		return "", nil, err
 	}
+	// RFC 8414 §3.3: the metadata must be the issuer's own, so that a
+	// resource cannot pass off another server's endpoints as its issuer's.
+	if m.Issuer != "" && strings.TrimSuffix(m.Issuer, "/") != strings.TrimSuffix(issuer, "/") {
+		return "", nil, fmt.Errorf("the authorization server's metadata names issuer %q, not %q", m.Issuer, issuer)
+	}
+	u, err := secure("authorization endpoint", m.AuthorizationEndpoint)
+	if err != nil {
+		return "", nil, err
+	}
+	if _, err := secure("token endpoint", m.TokenEndpoint); err != nil {
+		return "", nil, err
+	}
 	f := flow{TokenURL: m.TokenEndpoint, RedirectURI: redirectURI, Resource: s.URL, Verifier: rand.Text() + rand.Text()}
 	var scopes []string
 	if o := s.Auth.OAuth; o != nil {
@@ -178,20 +210,22 @@ func (c Client) Begin(ctx context.Context, s *plugin.Server, redirectURI, state 
 	if len(scopes) > 0 {
 		q.Set("scope", strings.Join(scopes, " "))
 	}
-	u, err := url.Parse(m.AuthorizationEndpoint)
-	if err != nil {
-		return "", nil, err
+	// The endpoint's own query keeps only what berth does not set: it must
+	// not replace the state, the redirect URI or the PKCE challenge.
+	for k, v := range u.Query() {
+		if _, set := q[k]; !set {
+			q[k] = v
+		}
 	}
-	if u.Scheme != "https" && u.Hostname() != "localhost" && u.Hostname() != "127.0.0.1" {
-		return "", nil, errors.New("the authorization endpoint is not https")
-	}
-	maps.Copy(q, u.Query())
 	u.RawQuery = q.Encode()
 	raw, err := json.Marshal(f)
 	return u.String(), raw, err
 }
 
 func (c Client) token(ctx context.Context, tokenURL string, form url.Values, f flow) (plugins.Token, error) {
+	if _, err := secure("token endpoint", tokenURL); err != nil {
+		return plugins.Token{}, err
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, tokenURL, strings.NewReader(form.Encode()))
 	if err != nil {
 		return plugins.Token{}, err

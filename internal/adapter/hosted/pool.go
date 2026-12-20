@@ -17,6 +17,8 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"maps"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -76,15 +78,74 @@ type Pool struct {
 	launcher Launcher
 	cfg      PoolConfig
 
-	mu    sync.Mutex
-	cells map[string]*slot
+	mu     sync.Mutex
+	cells  map[string]*slot
+	closed bool
 }
 
 type slot struct {
-	mu    sync.Mutex // held while launching
+	mu   sync.Mutex // held while launching
+	cell *lease
+	used time.Time
+}
+
+// lease is a cell and the calls that use it. A cell that is replaced,
+// evicted or reaped is retired: it closes once its last call ends, so
+// that no call loses its cell midway.
+type lease struct {
+	Cell
 	stamp string
-	cell  Cell
-	used  time.Time
+
+	mu      sync.Mutex
+	users   int
+	retired bool
+	closed  bool
+}
+
+func (l *lease) acquire() {
+	l.mu.Lock()
+	l.users++
+	l.mu.Unlock()
+}
+
+func (l *lease) release() {
+	l.mu.Lock()
+	l.users--
+	last := l.retired && l.users == 0 && !l.closed
+	if last {
+		l.closed = true
+	}
+	l.mu.Unlock()
+	if last {
+		_ = l.Close()
+	}
+}
+
+// retire closes the cell now when no call uses it, else when the last
+// one ends.
+func (l *lease) retire() {
+	l.mu.Lock()
+	l.retired = true
+	now := l.users == 0 && !l.closed
+	if now {
+		l.closed = true
+	}
+	l.mu.Unlock()
+	if now {
+		_ = l.Close()
+	}
+}
+
+// shut closes the cell at once, its calls or not.
+func (l *lease) shut() error {
+	l.mu.Lock()
+	done := l.closed
+	l.retired, l.closed = true, true
+	l.mu.Unlock()
+	if done {
+		return nil
+	}
+	return l.Close()
 }
 
 var _ plugins.Inspector = (*Pool)(nil)
@@ -116,27 +177,37 @@ func (p *Pool) Inspect(ctx context.Context, pkg plugins.Package) ([]plugin.Tool,
 
 // Call runs a tool of a hosted install, starting its cell when needed.
 func (p *Pool) Call(ctx context.Context, t plugins.Target, tool string, args json.RawMessage) (*dock.Result, error) {
-	c, err := p.cell(ctx, t)
+	l, err := p.cell(ctx, t)
 	if err != nil {
 		return nil, err
 	}
-	return c.Call(ctx, tool, args, t.Agent)
+	defer l.release()
+	return l.Call(ctx, tool, args, t.Agent)
 }
 
 // Tools lists the tools a hosted install's cell gives.
 func (p *Pool) Tools(ctx context.Context, t plugins.Target) ([]plugin.Tool, error) {
-	c, err := p.cell(ctx, t)
+	l, err := p.cell(ctx, t)
 	if err != nil {
 		return nil, err
 	}
-	return c.Tools(), nil
+	defer l.release()
+	return l.Tools(), nil
 }
 
-func (p *Pool) cell(ctx context.Context, t plugins.Target) (Cell, error) {
+var errPoolClosed = errs.Wrap(plugin.ErrUnavailable, "berth is shutting down",
+	errs.Public.Attr("The plugin is not available while berth shuts down. Try again."))
+
+// cell returns the install's cell, acquired: the caller releases it.
+func (p *Pool) cell(ctx context.Context, t plugins.Target) (*lease, error) {
 	key := t.Install.ID()
 	var s *slot
 	for {
 		p.mu.Lock()
+		if p.closed {
+			p.mu.Unlock()
+			return nil, errPoolClosed
+		}
 		got, ok := p.cells[key]
 		if !ok {
 			got = &slot{}
@@ -151,11 +222,11 @@ func (p *Pool) cell(ctx context.Context, t plugins.Target) (Cell, error) {
 			s = got
 			break
 		}
-		got.mu.Unlock() // evicted meanwhile
+		got.mu.Unlock() // evicted or closed meanwhile
 	}
 	defer s.mu.Unlock()
-	if s.cell != nil && (s.stamp != t.Stamp || !s.cell.Alive()) {
-		_ = s.cell.Close()
+	if s.cell != nil && (s.cell.stamp != t.Stamp || !s.cell.Alive()) {
+		s.cell.retire()
 		s.cell = nil
 	}
 	if s.cell == nil {
@@ -172,14 +243,15 @@ func (p *Pool) cell(ctx context.Context, t plugins.Target) (Cell, error) {
 			return nil, errs.Wrap(plugin.ErrUnavailable, "the plugin did not start: "+err.Error(),
 				errs.Public.Attr("The plugin did not start. Try again, or ask the app's operator."))
 		}
-		s.cell, s.stamp = c, t.Stamp
+		s.cell = &lease{Cell: c, stamp: t.Stamp}
 		p.evict(key)
 	}
 	s.used = time.Now()
+	s.cell.acquire()
 	return s.cell, nil
 }
 
-// evict closes the least recently used cells above MaxCells, never keep.
+// evict retires the least recently used cells above MaxCells, never keep.
 func (p *Pool) evict(keep string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -199,25 +271,26 @@ func (p *Pool) evict(keep string) {
 		if oldest == "" {
 			return
 		}
-		p.closeLocked(oldest)
+		p.retireLocked(oldest)
 	}
 }
 
-func (p *Pool) closeLocked(key string) {
+// retireLocked forgets a slot and retires its cell, with p.mu held.
+func (p *Pool) retireLocked(key string) {
 	s := p.cells[key]
 	delete(p.cells, key)
 	go func() {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		if s.cell != nil {
-			_ = s.cell.Close()
+			s.cell.retire()
 			s.cell = nil
 		}
 	}()
 }
 
-// Reap closes the cells idle for longer than the pool's Idle, and returns
-// how many it closed.
+// Reap retires the cells idle for longer than the pool's Idle, and returns
+// how many it retired.
 func (p *Pool) Reap(context.Context) int {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -229,25 +302,32 @@ func (p *Pool) Reap(context.Context) int {
 		idle := time.Since(s.used) > p.cfg.Idle
 		s.mu.Unlock()
 		if idle {
-			p.closeLocked(k)
+			p.retireLocked(k)
 			n++
 		}
 	}
 	return n
 }
 
-// Close closes every cell.
+// Close closes every cell, and the pool to new calls. It waits for cells
+// that are starting, but not for calls.
 func (p *Pool) Close() error {
+	// The slots leave the pool first: a cell that is starting holds its
+	// slot's lock and then takes the pool's, so the pool's is not held
+	// while waiting for a slot's.
 	p.mu.Lock()
-	defer p.mu.Unlock()
+	p.closed = true
+	slots := slices.Collect(maps.Values(p.cells))
+	clear(p.cells)
+	p.mu.Unlock()
 	var failures []error
-	for k, s := range p.cells {
+	for _, s := range slots {
 		s.mu.Lock()
 		if s.cell != nil {
-			failures = append(failures, s.cell.Close())
+			failures = append(failures, s.cell.shut())
+			s.cell = nil
 		}
 		s.mu.Unlock()
-		delete(p.cells, k)
 	}
 	return errors.Join(failures...)
 }

@@ -110,9 +110,13 @@ func remoteServer(t *testing.T) (string, *int) {
 		dock.NewTool("greet", dock.Spec{Description: "Greets someone.", Input: dock.Object(dock.Required("name", dock.String()))}, func(_ context.Context, in greetIn) (*dock.Result, error) {
 			return dock.TextResult("hello, " + in.Name), nil
 		}),
-		dock.NewTool("wipe", dock.Spec{Description: "Wipes a folder.", Input: dock.Object(dock.Required("folder", dock.String()))}, func(_ context.Context, in struct {
+		dock.NewTool("wipe", dock.Spec{Description: "Wipes a folder.", Input: dock.Object(dock.Required("folder", dock.String()))}, func(ctx context.Context, in struct {
 			Folder string `json:"folder"`
 		}) (*dock.Result, error) {
+			if in.Folder == "/slow" { // runs until berth gives up on it
+				<-ctx.Done()
+				return nil, ctx.Err()
+			}
 			mu.Lock()
 			defer mu.Unlock()
 			*wiped++
@@ -485,6 +489,42 @@ func TestAgentCallsHostedAndRemotePlugins(t *testing.T) {
 	r = e.callTool("/mcp", agentToken, "demo__wipe", map[string]any{"folder": "/tmp/x"})
 	if !strings.Contains(r.text(), "wiped /tmp/x") || *wiped != 1 {
 		t.Fatalf("demo__wipe again: %+v, wiped %d", r, *wiped)
+	}
+
+	// A decider that gives up while the approved call runs does not leave
+	// the approval running: its outcome is kept all the same.
+	if r := e.callTool("/mcp", agentToken, "demo__wipe", map[string]any{"folder": "/slow"}); !strings.Contains(r.text(), "approval") {
+		t.Fatalf("demo__wipe /slow: %+v", r)
+	}
+	e.call("GET", "/v1/approvals?state=APPROVAL_STATE_PENDING", userToken, nil, 200, &approvals)
+	if len(approvals.Approvals) != 1 {
+		t.Fatalf("approvals %+v", approvals)
+	}
+	slow := approvals.Approvals[0].ID
+	req, _ := http.NewRequest("POST", e.api+"/v1/approvals/"+slow+":decide", strings.NewReader(`{"approve":true}`))
+	req.Header.Set("Authorization", "Bearer "+userToken)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Grpc-Timeout", "1S")
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode == http.StatusOK {
+		t.Fatalf("a decision past its deadline: %d", res.StatusCode)
+	}
+	// The gateway answers at the deadline; the decision ends just after.
+	state := ""
+	for deadline := time.Now().Add(10 * time.Second); state != "APPROVAL_STATE_FAILED" && time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		e.call("GET", "/v1/approvals?all=true", userToken, nil, 200, &approvals)
+		for _, a := range approvals.Approvals {
+			if a.ID == slow {
+				state = a.State
+			}
+		}
+	}
+	if state != "APPROVAL_STATE_FAILED" {
+		t.Fatalf("the abandoned decision's approval: %+v", approvals)
 	}
 
 	// The user denies calc's convert, and turns the install off for the

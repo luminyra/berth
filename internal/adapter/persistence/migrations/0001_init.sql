@@ -117,3 +117,4 @@ CREATE TABLE approvals (
 CREATE INDEX approvals_call ON approvals (caller_id, endpoint, digest, created_at DESC);
 CREATE INDEX approvals_owner ON approvals (app_id, owner_id, created_at DESC);
 CREATE INDEX approvals_pending ON approvals (expires_at) WHERE state = 'pending';
+CREATE INDEX approvals_running ON approvals (decided_at) WHERE state = 'running';

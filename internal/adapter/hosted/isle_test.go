@@ -139,8 +139,8 @@ func TestTicketsOnce(t *testing.T) {
 	if c := get("/cell/jobs/"+id+"/package", id); c != 404 {
 		t.Fatalf("package before job: %d", c)
 	}
-	if c := get("/cell/jobs/"+id, "wrong"); c != 403 {
-		t.Fatalf("wrong ticket: %d", c)
+	if c := get("/cell/jobs/"+id+"x", id); c != 404 {
+		t.Fatalf("unknown ticket: %d", c)
 	}
 	if c := get("/cell/jobs/"+id, id); c != 200 {
 		t.Fatalf("job: %d", c)

@@ -7,6 +7,8 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -20,17 +22,27 @@ import (
 // authServer is an MCP server behind OAuth 2.1: RFC 9728 metadata names
 // its authorization server, which takes dynamic registration and PKCE,
 // and the server answers only its access token.
+//
+// Like an OAuth 2.1 server for public clients, it rotates the refresh
+// token on each use, and revokes the whole sign-in when a spent one comes
+// back.
 type authServer struct {
 	url string
+	// expiresIn is the lifetime of the access tokens it issues.
+	expiresIn int
 
 	mu        sync.Mutex
 	challenge string
 	resource  string
 	issued    int
+	refreshed int
+	refresh   string
+	valid     map[string]bool
+	revoked   bool
 }
 
-func startAuthServer(t *testing.T) *authServer {
-	a := &authServer{}
+func startAuthServer(t *testing.T, expiresIn int) *authServer {
+	a := &authServer{expiresIn: expiresIn, valid: map[string]bool{}}
 	mcp, err := dock.NewServer(dock.Options{Name: "mail", Version: "1", Identity: dock.Static(dock.Principal{Subject: "berth"})})
 	if err != nil {
 		t.Fatal(err)
@@ -42,7 +54,10 @@ func startAuthServer(t *testing.T) *authServer {
 	}
 	mux := http.NewServeMux()
 	mux.Handle("/mcp", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Authorization") != "Bearer at-1" {
+		a.mu.Lock()
+		ok := !a.revoked && a.valid[strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")]
+		a.mu.Unlock()
+		if !ok {
 			w.Header().Set("WWW-Authenticate", `Bearer resource_metadata="`+a.url+`/.well-known/oauth-protected-resource/mcp"`)
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
@@ -66,6 +81,19 @@ func startAuthServer(t *testing.T) *authServer {
 		_ = r.ParseForm()
 		a.mu.Lock()
 		defer a.mu.Unlock()
+		if r.Form.Get("grant_type") == "refresh_token" {
+			if a.revoked || r.Form.Get("refresh_token") != a.refresh || r.Form.Get("client_id") != "client-1" {
+				a.revoked = true
+				w.WriteHeader(http.StatusBadRequest)
+				_ = json.NewEncoder(w).Encode(map[string]string{"error": "invalid_grant"})
+				return
+			}
+			a.refreshed++
+			access := fmt.Sprintf("at-%d", a.refreshed+1)
+			a.refresh, a.valid[access] = fmt.Sprintf("rt-%d", a.refreshed+1), true
+			_ = json.NewEncoder(w).Encode(map[string]any{"access_token": access, "refresh_token": a.refresh, "expires_in": a.expiresIn, "token_type": "Bearer"})
+			return
+		}
 		sum := sha256.Sum256([]byte(r.Form.Get("code_verifier")))
 		if r.Form.Get("code") != "code-1" || r.Form.Get("client_id") != "client-1" || base64.RawURLEncoding.EncodeToString(sum[:]) != a.challenge ||
 			r.Form.Get("resource") != a.resource {
@@ -74,7 +102,8 @@ func startAuthServer(t *testing.T) *authServer {
 			return
 		}
 		a.issued++
-		_ = json.NewEncoder(w).Encode(map[string]any{"access_token": "at-1", "refresh_token": "rt-1", "expires_in": 3600, "token_type": "Bearer"})
+		a.refresh, a.valid["at-1"] = "rt-1", true
+		_ = json.NewEncoder(w).Encode(map[string]any{"access_token": "at-1", "refresh_token": "rt-1", "expires_in": a.expiresIn, "token_type": "Bearer"})
 	})
 	s := httptest.NewServer(mux)
 	t.Cleanup(s.Close)
@@ -88,7 +117,7 @@ func startAuthServer(t *testing.T) *authServer {
 // agent's calls carry the access token.
 func TestOAuthSignIn(t *testing.T) {
 	e := start(t)
-	as := startAuthServer(t)
+	as := startAuthServer(t, 3600)
 	userToken := e.ward.token(t, user, map[string]any{"sid": "s1"})
 	agentToken := e.ward.token(t, agent, map[string]any{"machine_kind": "agent", "owner_id": user})
 	manifest, _ := json.Marshal(map[string]any{"name": "Mail", "version": "1.0.0", "url": as.url + "/mcp", "auth": map[string]any{"type": "oauth2"}})
@@ -100,8 +129,11 @@ func TestOAuthSignIn(t *testing.T) {
 	if names := e.tools("/mcp", agentToken); strings.Contains(strings.Join(names, " "), "mail__") {
 		t.Fatalf("tools before the sign-in: %v", names)
 	}
-	// A return URL the app did not list is refused.
-	e.call("POST", "/v1/installs/"+in.ID+":authorize", userToken, map[string]any{"returnUrl": "https://evil.test/"}, 400, nil)
+	// A return URL the app did not list is refused, as are those that
+	// only begin with the text of one it did.
+	for _, evil := range []string{"https://evil.test/", "https://app.test.evil.test/", "https://app.test@evil.test/"} {
+		e.call("POST", "/v1/installs/"+in.ID+":authorize", userToken, map[string]any{"returnUrl": evil}, 400, nil)
+	}
 	var started struct {
 		AuthorizationURL string `json:"authorizationUrl"`
 	}
@@ -160,5 +192,95 @@ func TestOAuthSignIn(t *testing.T) {
 	e.call("GET", "/v1/installs", userToken, nil, 200, &list)
 	if len(list.Installs) != 1 || list.Installs[0].Auth != "AUTH_STATE_SIGNED_IN" {
 		t.Fatalf("installs %+v", list)
+	}
+}
+
+// signIn installs the authorization server's plugin for the user and
+// signs in to it, returning the install's ID.
+func signIn(t *testing.T, e *env, as *authServer, userToken string) string {
+	t.Helper()
+	manifest, _ := json.Marshal(map[string]any{"name": "Mail", "version": "1.0.0", "url": as.url + "/mcp", "auth": map[string]any{"type": "oauth2"}})
+	e.call("POST", "/v1/admin/plugins:addRemote", e.operator, map[string]any{"pluginId": "mail", "version": "1.0.0", "manifestJson": string(manifest), "approve": true}, 200, nil)
+	var in install
+	e.call("POST", "/v1/installs", userToken, map[string]any{"pluginId": "mail", "scope": "SCOPE_USER"}, 200, &in)
+	var started struct {
+		AuthorizationURL string `json:"authorizationUrl"`
+	}
+	e.call("POST", "/v1/installs/"+in.ID+":authorize", userToken, map[string]any{"returnUrl": "https://app.test/plugins"}, 200, &started)
+	u, err := url.Parse(started.AuthorizationURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := u.Query()
+	as.mu.Lock()
+	as.challenge, as.resource = q.Get("code_challenge"), q.Get("resource")
+	as.mu.Unlock()
+	noRedirect := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	res, err := noRedirect.Get(e.api + "/oauth/callback?" + url.Values{"state": {q.Get("state")}, "code": {"code-1"}}.Encode())
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if loc, err := res.Location(); err != nil || loc.Query().Get("berth_auth") != "ok" {
+		t.Fatalf("callback: %d %v", res.StatusCode, loc)
+	}
+	return in.ID
+}
+
+// inbox calls the plugin's tool as the agent, from any goroutine.
+func inbox(e *env, agentToken string) (string, error) {
+	body, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": map[string]any{"name": "mail__inbox", "arguments": map[string]any{}}})
+	req, _ := http.NewRequest(http.MethodPost, e.api+"/mcp", strings.NewReader(string(body)))
+	req.Header.Set("Authorization", "Bearer "+agentToken)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json, text/event-stream")
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer res.Body.Close()
+	data, _ := io.ReadAll(res.Body)
+	var answer struct {
+		Result mcpResult `json:"result"`
+	}
+	if err := json.Unmarshal(data, &answer); err != nil {
+		return "", fmt.Errorf("%d: %s", res.StatusCode, data)
+	}
+	if answer.Result.text() != "3 unread" {
+		return "", fmt.Errorf("%d: %s", res.StatusCode, data)
+	}
+	return answer.Result.text(), nil
+}
+
+// Concurrent calls with an expiring access token renew it one at a time,
+// each from the latest refresh token: none hands the authorization server
+// a spent one, which would revoke the sign-in.
+func TestOAuthConcurrentRefresh(t *testing.T) {
+	e := start(t)
+	// Tokens that expire within berth's minute of slack: every call
+	// renews.
+	as := startAuthServer(t, 30)
+	userToken := e.ward.token(t, user, map[string]any{"sid": "s1"})
+	agentToken := e.ward.token(t, agent, map[string]any{"machine_kind": "agent", "owner_id": user})
+	signIn(t, e, as, userToken)
+
+	var wg sync.WaitGroup
+	errc := make(chan error, 8)
+	for range 8 {
+		wg.Go(func() {
+			if _, err := inbox(e, agentToken); err != nil {
+				errc <- err
+			}
+		})
+	}
+	wg.Wait()
+	close(errc)
+	for err := range errc {
+		t.Error(err)
+	}
+	as.mu.Lock()
+	defer as.mu.Unlock()
+	if as.revoked || as.refreshed == 0 {
+		t.Fatalf("revoked %v after %d refreshes", as.revoked, as.refreshed)
 	}
 }

@@ -401,6 +401,12 @@ func (s *Store) Credentials(ctx context.Context, installID string) (map[string]s
 	return out, nil
 }
 
+func (s *Store) LockCredential(ctx context.Context, installID, name string) (string, error) {
+	po, err := s.db.Get[credentialPO](ctx, "SELECT name, sealed FROM credentials WHERE install_id = @install AND name = @name FOR UPDATE",
+		cask.Args{"install": installID, "name": name})
+	return po.Sealed, notFound(err)
+}
+
 func (s *Store) DeleteCredential(ctx context.Context, installID, name string) error {
 	res, err := s.db.Exec(ctx, "DELETE FROM credentials WHERE install_id = @install AND name = @name", cask.Args{"install": installID, "name": name})
 	return affected(res, err)
@@ -550,6 +556,22 @@ func (s *Store) ExpiredApprovals(ctx context.Context, now time.Time, limit int) 
 		out[i] = po.domain()
 	}
 	return out, err
+}
+
+func (s *Store) StaleApprovals(ctx context.Context, before time.Time, limit int) ([]*plugin.Approval, error) {
+	pos, err := s.db.List[approvalPO](ctx, "SELECT "+approvalColumns+" FROM approvals WHERE state = 'running' AND decided_at <= @before ORDER BY decided_at LIMIT @limit",
+		cask.Args{"before": before, "limit": limit})
+	out := make([]*plugin.Approval, len(pos))
+	for i, po := range pos {
+		out[i] = po.domain()
+	}
+	return out, err
+}
+
+func (s *Store) LockCall(ctx context.Context, caller, endpoint, digest string) error {
+	_, err := s.db.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended(@key, 0))",
+		cask.Args{"key": "berth.approval\x1f" + caller + "\x1f" + endpoint + "\x1f" + digest})
+	return err
 }
 
 func (s *Store) DeleteApprovals(ctx context.Context, installID string) error {

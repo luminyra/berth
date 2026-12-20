@@ -208,9 +208,13 @@ type IsleConfig struct {
 	// Network is the network capability required of the provider,
 	// restricted by default; "-" requires none.
 	Network string `toml:"network" env:"NETWORK" default:"restricted"`
-	// CellURL is where sandboxes reach berth's internal listener, such as
+	// CellURL is where sandboxes reach berth's cell API, such as
 	// http://berth:9100/cell.
 	CellURL string `toml:"cell_url" env:"CELL_URL"`
+	// CellAddr, when set, serves the cell API on a listener of its own,
+	// apart from the internal listener's metrics and probes, which
+	// sandboxes then cannot reach. Empty serves it on the internal one.
+	CellAddr string `toml:"cell_addr" env:"CELL_ADDR"`
 }
 
 // Network is what berth may reach for plugins: registries, packages,
@@ -369,8 +373,9 @@ func (c *Config) Validate() error {
 			p.add(field+".default_permission", "must be allow, ask or deny")
 		}
 		for j, r := range a.ReturnURLs {
-			if u, err := url.Parse(r); err != nil || u.Scheme == "" || u.Host == "" && u.Scheme == "https" {
-				p.add(at(field+".return_urls", j), "must be an absolute URL prefix")
+			if u, err := url.Parse(r); err != nil || u.Scheme == "" || u.User != nil || u.Fragment != "" ||
+				u.Host == "" && (u.Scheme == "https" || u.Scheme == "http") {
+				p.add(at(field+".return_urls", j), "must be an absolute URL prefix with a host and no user info or fragment")
 			}
 		}
 		for j, o := range a.FrameAncestors {
@@ -431,8 +436,8 @@ func (c *Config) Validate() error {
 		if i.Origin == "" || i.APIKey == "" || i.Image == "" || i.CellURL == "" {
 			p.add("hosted.isle", "needs origin, api_key, image and cell_url")
 		}
-		if c.Internal.Disabled {
-			p.add("internal.disabled", "isle cells fetch their jobs from the internal listener")
+		if c.Internal.Disabled && i.CellAddr == "" {
+			p.add("internal.disabled", "isle cells fetch their jobs from the internal listener unless hosted.isle.cell_addr is set")
 		}
 	default:
 		p.add("hosted.runtime", "must be isle, process or off")

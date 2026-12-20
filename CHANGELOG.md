@@ -6,6 +6,31 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- `hosted.isle.cell_addr` serves the cell API on a listener of its own, apart from the internal listener's `/metrics` and probes, which sandboxes then cannot reach.
+- A periodic sweep fails approved runs left `running` for ten minutes, such as by a replica that stopped midway, and sends `approval.decided`.
+
+### Changed
+
+- The schema gained the index `approvals_running` in `0001_init.sql`, edited in place: recreate the database.
+- `return_url` must have the scheme and host of one of the app's `return_urls`, no user info, and a path under the prefix's path at a `/` boundary; `return_urls` entries must have a host and no user info or fragment. A plain string prefix let `https://app.example.com` admit `https://app.example.com.evil.net/` and `https://app.example.com@evil.net/`, an open redirect from `/oauth/callback`.
+- OAuth token and registration endpoints must be https, as the authorization endpoint must (http only on loopback), and authorization server metadata must name the issuer it was fetched for (RFC 8414 §3.3). The authorization endpoint's own query no longer replaces `state`, `redirect_uri` or the PKCE challenge.
+- Calls to remote MCP servers follow no redirects: a custom credential header, and a 307 or 308 request body, would go along.
+- The cell API no longer compares the ticket in the path with the `Authorization` header, both the caller's; the ticket alone is the credential, as before in effect.
+- The pages listener sets write and idle timeouts.
+
+### Fixed
+
+- Concurrent tool calls with an expiring OAuth access token renewed it each on their own, so later ones spent a rotated refresh token, which authorization servers may answer by revoking the sign-in, and an older token could overwrite a newer one. Renewals of an install now run one at a time: one per replica through a singleflight, and across replicas under the sign-in's row lock, renewing from the tokens read under it.
+- `Pool.Close` could deadlock with a cell that was starting, as the two took the pool's and the slot's locks in opposite orders.
+- A hosted cell replaced (its stamp changed), reaped or evicted while a call used it closed under the call; it now closes when its last call ends.
+- A host line longer than 16 MiB stopped the cell's reader while the process ran on, so every later call waited for its deadline and the cell was never reaped; the host is now stopped and the cell replaced. A host answering one ID twice no longer stalls the reader.
+- An approval whose decider went away, or whose deadline passed, while the approved call ran stayed `running` forever, its result unsaved; the result is now kept regardless.
+- Two identical calls at once opened two approvals; the call is now locked while its approval is looked up and opened.
+- `session.close` sent its `DELETE` without a context, holding a call's result for up to the client's two-minute timeout when a server hung; it now has five seconds, past the caller's cancellation.
+- Package files are unpacked in sorted order, as intended.
+
 ## [0.1.0] - 2026-12-18
 
 Released as `v0.1.0`.

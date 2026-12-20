@@ -50,8 +50,8 @@ func Split(name string) (plugin, tool string, ok bool) {
 // @magpie-community/tools-calc → calc.
 func IDFromPackage(pkg string) string {
 	name := pkg
-	if i := strings.LastIndexByte(name, '/'); i >= 0 {
-		name = name[i+1:]
+	if _, last, ok := strings.CutLast(name, "/"); ok {
+		name = last
 	}
 	for _, prefix := range []string{"tools-", "page-", "opencode-", "magpie-", "berth-"} {
 		name = strings.TrimPrefix(name, prefix)

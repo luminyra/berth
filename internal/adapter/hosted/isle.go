@@ -157,8 +157,8 @@ func (c *isleCell) run(ctx context.Context, j Job) (json.RawMessage, error) {
 		return nil, fmt.Errorf("sandbox command: %w", err)
 	}
 	line := strings.TrimSpace(stdout)
-	if i := strings.LastIndexByte(line, '\n'); i >= 0 {
-		line = line[i+1:]
+	if _, last, ok := strings.CutLast(line, "\n"); ok {
+		line = last
 	}
 	var out struct {
 		Result json.RawMessage           `json:"result"`
@@ -213,11 +213,10 @@ type Tickets struct {
 }
 
 type ticket struct {
-	job      Job
-	expires  time.Time
-	spec     bool // the job was fetched
-	tarball  bool // the package was fetched
-	finished bool
+	job     Job
+	expires time.Time
+	spec    bool // the job was fetched
+	tarball bool // the package was fetched
 }
 
 // NewTickets returns a ticket store whose tickets live for ttl, at most.
@@ -273,22 +272,16 @@ func (t *Tickets) take(id string, tarball bool) (Job, bool) {
 }
 
 // Handler serves the cell API under prefix: GET {prefix}/jobs/{ticket} is
-// a job, GET {prefix}/jobs/{ticket}/package its tarball, each once, with
-// the ticket as the bearer token too. Serve it on berth's internal
-// listener, which only sandboxes reach.
+// a job, GET {prefix}/jobs/{ticket}/package its tarball, each once. The
+// ticket is the only credential: it is random, lives two minutes at most
+// and is spent on use. (The host also sends it as a bearer token, which
+// adds nothing, so it is not checked.) Serve it where only sandboxes
+// reach, apart from berth's metrics and probes.
 func (t *Tickets) Handler(prefix string) http.Handler {
 	prefix = strings.TrimSuffix(prefix, "/")
 	mux := http.NewServeMux()
-	auth := func(r *http.Request) (string, bool) {
-		id := r.PathValue("ticket")
-		return id, r.Header.Get("Authorization") == "Bearer "+id
-	}
 	mux.HandleFunc("GET "+prefix+"/jobs/{ticket}", func(w http.ResponseWriter, r *http.Request) {
-		id, ok := auth(r)
-		if !ok {
-			http.Error(w, "forbidden", http.StatusForbidden)
-			return
-		}
+		id := r.PathValue("ticket")
 		j, ok := t.take(id, false)
 		if !ok {
 			http.Error(w, "no such job", http.StatusNotFound)
@@ -305,12 +298,7 @@ func (t *Tickets) Handler(prefix string) http.Handler {
 		_ = json.NewEncoder(w).Encode(body)
 	})
 	mux.HandleFunc("GET "+prefix+"/jobs/{ticket}/package", func(w http.ResponseWriter, r *http.Request) {
-		id, ok := auth(r)
-		if !ok {
-			http.Error(w, "forbidden", http.StatusForbidden)
-			return
-		}
-		j, ok := t.take(id, true)
+		j, ok := t.take(r.PathValue("ticket"), true)
 		if !ok {
 			http.Error(w, "no such package", http.StatusNotFound)
 			return

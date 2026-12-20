@@ -81,7 +81,8 @@ runtime = "off"
 # origin = "https://opensandbox.example"
 # api_key = ""
 # image = "registry.example/berth-host:1"   # deploy/host.Dockerfile
-# cell_url = "http://berth:9100/cell"       # berth's internal listener, as sandboxes reach it
+# cell_url = "http://berth:9100/cell"       # berth's cell API, as sandboxes reach it
+# cell_addr = ":9101"                       # a listener of its own, apart from /metrics; then cell_url uses it
 # network = "restricted"
 
 [market]

@@ -84,6 +84,9 @@ func TestValidate(t *testing.T) {
 			return strings.Replace(s, "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw", "whsec_x", 1)
 		},
 		"apps[0].admin_keys[0].hash": func(s string) string { return strings.Replace(s, strings.Repeat("ab", 32), "zz", 1) },
+		"apps[0].return_urls[0]": func(s string) string {
+			return strings.Replace(s, `plugins = "open"`, `plugins = "open"`+"\nreturn_urls = [\"https://user@app.test/\"]", 1)
+		},
 	} {
 		t.Run(field, func(t *testing.T) {
 			_, err := load(t, edit(valid(t)))

@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -163,7 +164,7 @@ func (p *Processes) unpack(s Spec) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	for _, f := range sortedKeys(a.Files) {
+	for _, f := range slices.Sorted(maps.Keys(a.Files)) {
 		path := filepath.Join(tmp, filepath.FromSlash(f))
 		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 			return "", err
@@ -182,13 +183,8 @@ func (p *Processes) unpack(s Spec) (string, error) {
 	return dir, nil
 }
 
-func sortedKeys(m map[string][]byte) []string {
-	keys := make([]string, 0, len(m))
-	for k := range maps.Keys(m) {
-		keys = append(keys, k)
-	}
-	return keys
-}
+// maxLine bounds a line the host writes, such as a tool's answer.
+const maxLine = 16 << 20
 
 type reply struct {
 	result json.RawMessage
@@ -271,7 +267,7 @@ func (c *processCell) request(ctx context.Context, method string, params any) (j
 
 func (c *processCell) read(r io.Reader) {
 	sc := bufio.NewScanner(r)
-	sc.Buffer(make([]byte, 64<<10), 16<<20)
+	sc.Buffer(make([]byte, 64<<10), maxLine)
 	for sc.Scan() {
 		var m struct {
 			ID      int64                     `json:"id"`
@@ -294,11 +290,26 @@ func (c *processCell) read(r io.Reader) {
 		if ch == nil {
 			continue
 		}
+		r := reply{result: m.Result}
 		if m.Error != nil {
-			ch <- reply{err: errors.New(m.Error.Message)}
-		} else {
-			ch <- reply{result: m.Result}
+			r = reply{err: errors.New(m.Error.Message)}
 		}
+		// A host that answers an ID twice must not stall the reader: the
+		// first answer is the one that counts.
+		select {
+		case ch <- r:
+		default:
+		}
+	}
+	// The host still runs but its answers no longer read, such as after a
+	// line longer than the limit: end it, so that calls fail at once and
+	// the pool replaces the cell, instead of each waiting for its deadline.
+	if err := sc.Err(); err != nil {
+		c.log.Warn("the plugin's host answered unreadably; stopping it", slog.Any("error", err))
+		if c.cmd != nil && c.cmd.Process != nil {
+			_ = c.cmd.Process.Kill()
+		}
+		c.exit()
 	}
 }
 

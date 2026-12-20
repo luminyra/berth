@@ -7,6 +7,7 @@ require (
 	github.com/luminyra/berth/api v0.1.0
 	github.com/luminyra/cask v0.6.0
 	github.com/luminyra/codec v0.5.1
+	github.com/luminyra/conc v0.5.0
 	github.com/luminyra/conf v0.5.0
 	github.com/luminyra/dock v0.1.1
 	github.com/luminyra/errs v0.2.0
@@ -47,7 +48,6 @@ require (
 	github.com/jackc/pgservicefile v0.0.0-20240606120523-5a60cdf6a761 // indirect
 	github.com/jackc/puddle/v2 v2.2.3 // indirect
 	github.com/luminyra/coll v0.1.2 // indirect
-	github.com/luminyra/conc v0.5.0 // indirect
 	github.com/luminyra/disc v0.5.1 // indirect
 	github.com/luminyra/dove v0.5.0 // indirect
 	github.com/luminyra/fp v0.3.0 // indirect

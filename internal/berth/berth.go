@@ -128,6 +128,12 @@ func assemble(cfg Config, o Options, base *slog.Logger, onClose func(func(contex
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	outbound := guard.Client(transport)
 	outbound.Timeout = 2 * time.Minute
+	// Remote servers follow no redirect: Go keeps a custom credential
+	// header, such as X-Api-Key, across hosts, and 307 and 308 replay the
+	// request's body there too.
+	remoteClient := guard.Client(transport.Clone())
+	remoteClient.Timeout = 2 * time.Minute
+	remoteClient.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	// Webhooks follow no redirect: one would carry the signed payload
 	// wherever it points.
 	webhookClient := guard.Client(transport.Clone())
@@ -167,7 +173,7 @@ func assemble(cfg Config, o Options, base *slog.Logger, onClose func(func(contex
 	if err != nil {
 		return nil, err
 	}
-	router := runtime.Router{Remote: remote.New(outbound, o.Version)}
+	router := runtime.Router{Remote: remote.New(remoteClient, o.Version)}
 	var inspector plugins.Inspector
 	if pool != nil {
 		router.Hosted, inspector = pool, pool
@@ -266,9 +272,18 @@ func assemble(cfg Config, o Options, base *slog.Logger, onClose func(func(contex
 	app.Check("postgres", db.Ping)
 	addrs := map[string]func() net.Addr{}
 
+	cellAddr := cfg.Hosted.Isle.CellAddr
+	if tickets != nil && cellAddr != "" {
+		cells := srv.HTTP(cellAddr, &http.Server{
+			Handler:           tickets.Handler("/cell"),
+			ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: time.Minute, IdleTimeout: time.Minute,
+		})
+		addrs["cell"] = cells.Addr
+		app.Add(srv.Serve("cell", cells))
+	}
 	if !cfg.Internal.Disabled {
 		routes := map[string]http.Handler{"GET /metrics": ins.PrometheusHandler()}
-		if tickets != nil {
+		if tickets != nil && cellAddr == "" {
 			routes["/cell/"] = tickets.Handler("/cell")
 		}
 		internal := app.InternalServer(cfg.Internal.Addr, routes)
@@ -306,6 +321,8 @@ func assemble(cfg Config, o Options, base *slog.Logger, onClose func(func(contex
 	pageServer := srv.HTTP(cfg.Pages.Addr, &http.Server{
 		Handler:           pages.Handler{Files: service, Origin: pagesURL, API: public, FrameAncestors: ancestors},
 		ReadHeaderTimeout: 10 * time.Second,
+		WriteTimeout:      time.Minute,
+		IdleTimeout:       2 * time.Minute,
 	})
 	addrs["pages"] = pageServer.Addr
 

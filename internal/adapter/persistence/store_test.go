@@ -164,3 +164,76 @@ func TestApprovals(t *testing.T) {
 		t.Fatalf("deleted approval: %v", err)
 	}
 }
+
+// A credential and a call lock for the transaction that reads them, and
+// running approvals left behind come back as stale.
+func TestLocksAndStaleApprovals(t *testing.T) {
+	ctx := t.Context()
+	s := persistence.New(dbtest.DB(t))
+	now := time.Now().UTC().Truncate(time.Millisecond)
+	if err := s.AddVersion(ctx, plugin.Version{PluginID: "demo", Version: "1.0.0", Review: plugin.Approved, Manifest: manifest("demo", "1.0.0"), CreatedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SaveInstall(ctx, plugin.NewInstall("i1", "app", plugin.UserScope, "u1", "demo", "1.0.0", nil, true, "u1", now)); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetCredential(ctx, "i1", plugin.OAuthName, "sealed-1"); err != nil {
+		t.Fatal(err)
+	}
+
+	// While one transaction holds a lock, another cannot take it.
+	for name, lock := range map[string]func(ctx context.Context) error{
+		"credential": func(ctx context.Context) error {
+			v, err := s.LockCredential(ctx, "i1", plugin.OAuthName)
+			if err == nil && v != "sealed-1" {
+				t.Errorf("LockCredential: %q", v)
+			}
+			return err
+		},
+		"call": func(ctx context.Context) error { return s.LockCall(ctx, "machine_1", "", "d1") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			err := s.Tx(ctx, func(ctx context.Context) error {
+				if err := lock(ctx); err != nil {
+					return err
+				}
+				wait, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond) // not joining ctx's transaction
+				defer cancel()
+				errc := make(chan error, 1)
+				go func() { errc <- s.Tx(wait, func(ctx context.Context) error { return lock(ctx) }) }()
+				if err := <-errc; err == nil {
+					t.Error("a second transaction took the lock")
+				}
+				return nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := s.Tx(ctx, lock); err != nil {
+				t.Fatalf("the lock after the first transaction: %v", err)
+			}
+		})
+	}
+	if err := s.Tx(ctx, func(ctx context.Context) error {
+		_, err := s.LockCredential(ctx, "i1", "missing")
+		return err
+	}); !errors.Is(err, plugin.ErrNotFound) {
+		t.Fatalf("a missing credential: %v", err)
+	}
+
+	a := plugin.NewApproval("a1", plugin.Approval{
+		App: "app", InstallID: "i1", PluginID: "demo", Tool: "wipe", Call: json.RawMessage(`{}`), Digest: "d1", Caller: "machine_1", Owner: "u1",
+	}, json.RawMessage(`{}`), now.Add(-time.Hour), 2*time.Hour)
+	if err := a.Begin(true, "u1", "", now.Add(-20*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SaveApproval(ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	if stale, err := s.StaleApprovals(ctx, now.Add(-10*time.Minute), 10); err != nil || len(stale) != 1 || stale[0].ID() != "a1" {
+		t.Fatalf("StaleApprovals: %v %v", stale, err)
+	}
+	if stale, err := s.StaleApprovals(ctx, now.Add(-30*time.Minute), 10); err != nil || len(stale) != 0 {
+		t.Fatalf("StaleApprovals before the run: %v %v", stale, err)
+	}
+}

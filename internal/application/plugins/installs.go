@@ -389,7 +389,7 @@ func (s *Service) StartAuthorization(ctx context.Context, c Caller, installID, r
 	if err != nil {
 		return "", err
 	}
-	if returnURL != "" && !slices.ContainsFunc(policy.ReturnURLs, func(p string) bool { return strings.HasPrefix(returnURL, p) }) {
+	if returnURL != "" && !slices.ContainsFunc(policy.ReturnURLs, func(p string) bool { return returnURLAllowed(returnURL, p) }) {
 		return "", plugin.Invalid("return_url", "is not one of the app's return URLs")
 	}
 	v, err := s.o.Store.Version(ctx, in.PluginID, in.Version)
@@ -409,6 +409,37 @@ func (s *Service) StartAuthorization(ctx context.Context, c Caller, installID, r
 		Flow: s.o.Sealer.Seal(string(flow), "oauth-flow:"+state), ExpiresAt: s.now().Add(signInTTL),
 	})
 	return u, err
+}
+
+// returnURLAllowed reports whether a sign-in may return to raw under the
+// app's prefix: the same scheme and host, no user info, and a path under
+// the prefix's, at a segment boundary unless the prefix ends in a slash.
+// A plain string prefix would let https://app.example.com match
+// https://app.example.com.evil.net/ and https://app.example.com@evil.net/.
+func returnURLAllowed(raw, prefix string) bool {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return false
+	}
+	p, err := url.Parse(prefix)
+	if err != nil || !strings.EqualFold(u.Scheme, p.Scheme) || u.User != nil {
+		return false
+	}
+	if p.Opaque != "" || u.Opaque != "" {
+		return p.Opaque != "" && strings.HasPrefix(u.Opaque, p.Opaque) && strings.HasPrefix(raw, prefix)
+	}
+	if !strings.EqualFold(u.Host, p.Host) || strings.Contains(u.Path+"/", "/../") || strings.Contains(u.Path, `\`) {
+		return false
+	}
+	switch {
+	case p.Path == "" || strings.HasSuffix(p.Path, "/"):
+		if !strings.HasPrefix(u.Path, p.Path) {
+			return false
+		}
+	case u.Path != p.Path && !strings.HasPrefix(u.Path, p.Path+"/"):
+		return false
+	}
+	return p.RawQuery == "" || strings.HasPrefix(u.RawQuery, p.RawQuery)
 }
 
 // CompleteAuthorization finishes a sign-in from the authorization server's
@@ -463,35 +494,100 @@ func (s *Service) saveToken(ctx context.Context, installID string, t Token) erro
 	return s.o.Store.SetCredential(ctx, installID, plugin.OAuthName, s.o.Sealer.Seal(string(raw), credentialAD(installID, plugin.OAuthName)))
 }
 
+// refreshTimeout bounds renewing an install's OAuth tokens, which holds a
+// lock on the install's sign-in.
+const refreshTimeout = 30 * time.Second
+
+// errSignInExpired is a sign-in that cannot be renewed.
+func errSignInExpired(detail string) error {
+	return errs.Wrap(plugin.ErrCredentials, detail, errs.Public.Attr("The plugin's sign-in expired. Sign in again."))
+}
+
+// openToken opens an install's sealed OAuth tokens.
+func (s *Service) openToken(installID, sealed string) (Token, error) {
+	raw, err := s.o.Sealer.Open(sealed, credentialAD(installID, plugin.OAuthName))
+	if err != nil {
+		return Token{}, errs.Wrap(plugin.ErrCredentials, err.Error())
+	}
+	var t Token
+	if err := json.Unmarshal([]byte(raw), &t); err != nil {
+		return Token{}, errs.Wrap(plugin.ErrCredentials, err.Error())
+	}
+	return t, nil
+}
+
+// fresh reports whether an access token outlives the next minute.
+func (s *Service) fresh(t Token) bool {
+	return t.Expiry.IsZero() || s.now().Add(time.Minute).Before(t.Expiry)
+}
+
 // token returns an install's OAuth access token, renewed when it is about
 // to expire, or "" without a sign-in.
+//
+// Authorization servers rotate a public client's refresh token on each use
+// and may revoke the whole sign-in when a spent one comes back. So renewals
+// of an install run one at a time: concurrent calls in this replica share
+// one, and each holds the sign-in's row lock and renews from the tokens it
+// reads under it, which another replica may have renewed meanwhile.
 func (s *Service) token(ctx context.Context, installID string, sealed map[string]string) (string, error) {
 	v, ok := sealed[plugin.OAuthName]
 	if !ok {
 		return "", nil
 	}
-	raw, err := s.o.Sealer.Open(v, credentialAD(installID, plugin.OAuthName))
+	t, err := s.openToken(installID, v)
 	if err != nil {
-		return "", errs.Wrap(plugin.ErrCredentials, err.Error())
+		return "", err
 	}
-	var t Token
-	if err := json.Unmarshal([]byte(raw), &t); err != nil {
-		return "", errs.Wrap(plugin.ErrCredentials, err.Error())
-	}
-	if t.Expiry.IsZero() || s.now().Add(time.Minute).Before(t.Expiry) {
+	if s.fresh(t) {
 		return t.Access, nil
 	}
 	if t.Refresh == "" || s.o.OAuth == nil {
-		return "", errs.Wrap(plugin.ErrCredentials, "the sign-in expired", errs.Public.Attr("The plugin's sign-in expired. Sign in again."))
+		return "", errSignInExpired("the sign-in expired")
 	}
-	nt, err := s.o.OAuth.Refresh(ctx, t)
-	if err != nil {
-		return "", errs.Wrap(plugin.ErrCredentials, "refresh: "+err.Error(), errs.Public.Attr("The plugin's sign-in expired. Sign in again."))
-	}
-	if err := s.saveToken(ctx, installID, nt); err != nil {
-		return "", err
-	}
-	return nt.Access, nil
+	// The renewal outlives a caller that gives up: the others wait for it,
+	// and the rotated tokens must be kept.
+	work := context.WithoutCancel(ctx)
+	return s.refreshes.Do(ctx, installID, func(context.Context) (string, error) {
+		ctx, cancel := context.WithTimeout(work, refreshTimeout)
+		defer cancel()
+		return s.renewToken(ctx, installID)
+	})
+}
+
+// renewToken renews an install's OAuth tokens under its sign-in's row lock,
+// unless they were renewed meanwhile.
+func (s *Service) renewToken(ctx context.Context, installID string) (string, error) {
+	var access string
+	err := s.o.Store.Tx(ctx, func(ctx context.Context) error {
+		sealed, err := s.o.Store.LockCredential(ctx, installID, plugin.OAuthName)
+		if errors.Is(err, plugin.ErrNotFound) {
+			return errSignInExpired("signed out")
+		}
+		if err != nil {
+			return err
+		}
+		t, err := s.openToken(installID, sealed)
+		if err != nil {
+			return err
+		}
+		if s.fresh(t) {
+			access = t.Access
+			return nil
+		}
+		if t.Refresh == "" {
+			return errSignInExpired("the sign-in expired")
+		}
+		nt, err := s.o.OAuth.Refresh(ctx, t)
+		if err != nil {
+			return errSignInExpired("refresh: " + err.Error())
+		}
+		if err := s.saveToken(ctx, installID, nt); err != nil {
+			return err
+		}
+		access = nt.Access
+		return nil
+	})
+	return access, err
 }
 
 // mergeOptions sets options over the defaults the manifest declares.
