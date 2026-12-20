@@ -20,6 +20,7 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The cell API no longer compares the ticket in the path with the `Authorization` header, both the caller's; the ticket alone is the credential, as before in effect.
 - The pages listener sets write and idle timeouts.
 - Requires trans v0.7.1, trans/rpc v0.7.1 and trans/rest v0.6.1: a request with several authorization values is refused before berth's authenticator sees it.
+- Requires the latest Luminyra releases, among them isle v0.4.0 and isle/opensandbox v0.2.1 (a failing sandbox command returns an `*isle.CommandError` with its exit code and output, and errors wrap their cause) and hail v0.9.2 (webhook secrets shorter than 16 bytes are rejected; berth already requires `whsec_` secrets of at least 24 bytes).
 
 ### Fixed
 
