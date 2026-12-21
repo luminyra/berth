@@ -13,6 +13,7 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- **Breaking:** an app's webhook has an explicit switch, `apps[].webhook.enabled`, false by default. Add `enabled = true` to keep sending notices to the app's backend. One not enabled gets nothing and its URL and secrets are not checked, so a half-filled or stale endpoint no longer blocks startup. Enabled, it needs an http(s) URL with a host and at least one `whsec_` secret.
 - The schema gained the index `approvals_running` in `0001_init.sql`, edited in place: recreate the database.
 - `return_url` must have the scheme and host of one of the app's `return_urls`, no user info, and a path under the prefix's path at a `/` boundary; `return_urls` entries must have a host and no user info or fragment. A plain string prefix let `https://app.example.com` admit `https://app.example.com.evil.net/` and `https://app.example.com@evil.net/`, an open redirect from `/oauth/callback`.
 - OAuth token and registration endpoints must be https, as the authorization endpoint must (http only on loopback), and authorization server metadata must name the issuer it was fetched for (RFC 8414 §3.3). The authorization endpoint's own query no longer replaces `state`, `redirect_uri` or the PKCE challenge.

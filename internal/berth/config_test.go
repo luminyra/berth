@@ -32,7 +32,7 @@ func valid(t *testing.T) string {
 id = "app-1"
 plugins = "open"
 admin_keys = [{ name = "backend", id = "` + record.ID + `", hash = "` + strings.Repeat("ab", 32) + `" }]
-webhook = { url = "https://app.test/hooks", secrets = ["whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw"] }
+webhook = { enabled = true, url = "https://app.test/hooks", secrets = ["whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw"] }
 
 [auth]
 issuer = "https://ward.test"
@@ -65,6 +65,38 @@ func TestLoad(t *testing.T) {
 	}
 	if k := cfg.Keys()[0]; k.Tenant != "app-1" || k.Subject != "backend" {
 		t.Fatalf("key %+v", k)
+	}
+	if eps := appEndpoints(cfg); len(eps) != 1 || eps["app-1"].URL != "https://app.test/hooks" || len(eps["app-1"].Secrets) != 1 {
+		t.Fatalf("endpoints %+v", eps)
+	}
+}
+
+func TestDisabledWebhook(t *testing.T) {
+	// A webhook not enabled is not checked, so a half-filled one loads, and
+	// nothing is sent to it.
+	enabled := `webhook = { enabled = true, url = "https://app.test/hooks", secrets = ["whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw"] }`
+	for _, w := range []string{
+		`webhook = { url = "ftp://x", secrets = ["whsec_x"] }`,
+		`webhook = { enabled = false, url = "https://app.test/hooks" }`,
+		`webhook = {}`,
+		``,
+	} {
+		cfg, err := load(t, strings.Replace(valid(t), enabled, w, 1))
+		if err != nil {
+			t.Fatalf("%q: %v", w, err)
+		}
+		if eps := appEndpoints(cfg); len(eps) != 0 {
+			t.Errorf("%q: endpoints %+v", w, eps)
+		}
+	}
+	// Enabled, the same settings are checked.
+	_, err := load(t, strings.Replace(valid(t), enabled, `webhook = { enabled = true, url = "ftp://x", secrets = ["whsec_x"] }`, 1))
+	if err == nil || !strings.Contains(err.Error(), "apps[0].webhook.url") || !strings.Contains(err.Error(), "apps[0].webhook.secrets[0]") {
+		t.Errorf("enabled webhook: %v", err)
+	}
+	_, err = load(t, strings.Replace(valid(t), enabled, `webhook = { enabled = true }`, 1))
+	if err == nil || !strings.Contains(err.Error(), "apps[0].webhook.url") || !strings.Contains(err.Error(), "apps[0].webhook.secrets") {
+		t.Errorf("empty enabled webhook: %v", err)
 	}
 }
 

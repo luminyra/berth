@@ -180,7 +180,7 @@ A remote plugin's page is its own `url`. berth hands it the same token, and the 
 
 ## Events
 
-berth sends **notices** to an app's backend at `apps[].webhook.url`, as [Standard Webhooks](https://www.standardwebhooks.com) signed with `apps[].webhook.secrets`, enqueued in the transaction of the change: `install.created`, `install.changed`, `install.removed`, `approval.requested` and `approval.decided`. The body is `{"type", "data"}`. The types are in the dependency-free module [`github.com/luminyra/berth/event`](event), and [`sdk`](sdk) has a handler that verifies and decodes them.
+berth sends **notices** to an app's backend at `apps[].webhook.url`, as [Standard Webhooks](https://www.standardwebhooks.com) signed with `apps[].webhook.secrets`, when `apps[].webhook.enabled` is true; a webhook not enabled gets nothing and its URL and secrets are not checked. Notices are enqueued in the transaction of the change: `install.created`, `install.changed`, `install.removed`, `approval.requested` and `approval.decided`. The body is `{"type", "data"}`. The types are in the dependency-free module [`github.com/luminyra/berth/event`](event), and [`sdk`](sdk) has a handler that verifies and decodes them.
 
 The backend publishes **app events** with `AdminService.PublishEvent` (`type`, `user_ids`, `organization_id`, `data_json`). berth queues one webhook per enabled install of those users or that organization whose remote plugin's `hooks.events` take the type (exactly, or by a prefix ending in `*`), signed with the plugin's hook secret. The body is `event.AppEvent`.
 

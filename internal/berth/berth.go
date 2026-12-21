@@ -196,17 +196,11 @@ func assemble(cfg Config, o Options, base *slog.Logger, onClose func(func(contex
 	}
 
 	policies := map[string]plugins.AppPolicy{}
-	endpoints := map[string]webhooks.AppEndpoint{}
 	for _, a := range cfg.Apps {
 		perm, _ := plugin.ParsePermission(a.DefaultPermission)
 		policies[a.ID] = plugins.AppPolicy{Open: a.Plugins == "open", DefaultPermission: perm, ReturnURLs: a.ReturnURLs}
-		ep := webhooks.AppEndpoint{URL: a.Webhook.URL}
-		for _, s := range a.Webhook.Secrets {
-			secret, _ := hail.ParseSecret(s)
-			ep.Secrets = append(ep.Secrets, secret)
-		}
-		endpoints[a.ID] = ep
 	}
+	endpoints := appEndpoints(cfg)
 	pagesURL := strings.TrimSuffix(cfg.Pages.PublicURL, "/")
 	service, err := plugins.New(plugins.Options{
 		Store: persistence.New(db), Blobs: store, Sealer: sealer, Fetcher: fetch.HTTP{Client: outbound},
@@ -400,4 +394,23 @@ func hostedRuntime(cfg Config, logger *slog.Logger) (*hosted.Pool, *hosted.Ticke
 		return hosted.NewPool(launcher, pc), tickets, nil
 	}
 	return nil, nil, nil
+}
+
+// appEndpoints returns the enabled webhooks of the apps' backends by app
+// ID. Only they are sent to.
+func appEndpoints(cfg Config) map[string]webhooks.AppEndpoint {
+	out := map[string]webhooks.AppEndpoint{}
+	for _, a := range cfg.Apps {
+		if !a.Webhook.Enabled {
+			continue
+		}
+		ep := webhooks.AppEndpoint{URL: a.Webhook.URL}
+		for _, s := range a.Webhook.Secrets {
+			if secret, err := hail.ParseSecret(s); err == nil {
+				ep.Secrets = append(ep.Secrets, secret)
+			}
+		}
+		out[a.ID] = ep
+	}
+	return out
 }

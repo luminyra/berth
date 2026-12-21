@@ -22,8 +22,8 @@ frame_ancestors = []
 # of a machine whose token does not say.
 # secret_key = ""
 # Optional: where berth tells the backend of installs and approvals, signed
-# with Standard Webhooks secrets.
-# webhook = { url = "http://host.docker.internal:3000/hooks/berth", secrets = ["whsec_..."] }
+# with Standard Webhooks secrets; sent to, and checked, only when enabled.
+# webhook = { enabled = true, url = "http://host.docker.internal:3000/hooks/berth", secrets = ["whsec_..."] }
 
 # The operators who run the market: berth admin-key -name ops -operator.
 # operators = [{ name = "ops", id = "", hash = "" }]

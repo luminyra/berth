@@ -87,7 +87,8 @@ type App struct {
 	// AdminKeys are the app backend's keys, as berth admin-key prints them.
 	AdminKeys []Key `toml:"admin_keys"`
 	// Webhook is where berth tells the app's backend what happened:
-	// installs, approvals to ask for and their decisions.
+	// installs, approvals to ask for and their decisions. Only an enabled
+	// one is sent to.
 	Webhook Webhook `toml:"webhook"`
 }
 
@@ -101,7 +102,10 @@ type Key struct {
 
 // Webhook is an app backend's webhook endpoint.
 type Webhook struct {
-	URL string `toml:"url"`
+	// Enabled sends to the endpoint. One not enabled gets nothing, and its
+	// URL and secrets are not checked.
+	Enabled bool   `toml:"enabled"`
+	URL     string `toml:"url"`
 	// Secrets sign each webhook, Standard Webhooks' whsec_ secrets, every
 	// one of them, for rotation.
 	Secrets []string `toml:"secrets" secret:"true"`
@@ -384,8 +388,8 @@ func (c *Config) Validate() error {
 		for j, k := range a.AdminKeys {
 			checkKey(at(field+".admin_keys", j), k)
 		}
-		if a.Webhook.URL != "" {
-			if u, err := url.Parse(a.Webhook.URL); err != nil || u.Scheme != "https" && u.Scheme != "http" {
+		if a.Webhook.Enabled {
+			if u, err := url.Parse(a.Webhook.URL); err != nil || u.Scheme != "https" && u.Scheme != "http" || u.Host == "" {
 				p.add(field+".webhook.url", "must be an http(s) URL")
 			}
 			if len(a.Webhook.Secrets) == 0 {
