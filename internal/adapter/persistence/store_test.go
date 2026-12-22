@@ -10,11 +10,16 @@ import (
 	"time"
 
 	"github.com/luminyra/berth/internal/adapter/persistence"
-	"github.com/luminyra/berth/internal/adapter/persistence/dbtest"
+	"github.com/luminyra/berth/internal/adapter/persistence/migrations"
 	"github.com/luminyra/berth/internal/application/plugins"
 	"github.com/luminyra/berth/internal/domain/plugin"
+	"github.com/luminyra/cask/casktest"
 	"github.com/luminyra/writ"
 )
+
+func newStore(t testing.TB) *persistence.Store {
+	return persistence.New(casktest.Open(t, "BERTH_TEST_DATABASE_URL", migrations.FS))
+}
 
 func manifest(id, version string) *plugin.Manifest {
 	return &plugin.Manifest{ID: id, Name: id, Runtime: plugin.Remote, Version: version, Server: &plugin.Server{URL: "https://mcp.example/" + id, Auth: plugin.Auth{Type: plugin.AuthNone}}}
@@ -22,7 +27,7 @@ func manifest(id, version string) *plugin.Manifest {
 
 func TestCatalogAndInstalls(t *testing.T) {
 	ctx := t.Context()
-	s := persistence.New(dbtest.DB(t))
+	s := newStore(t)
 	now := time.Now().UTC().Truncate(time.Millisecond)
 
 	// A version creates its plugin; the same version twice conflicts.
@@ -110,8 +115,7 @@ func TestCatalogAndInstalls(t *testing.T) {
 
 func TestApprovals(t *testing.T) {
 	ctx := t.Context()
-	db := dbtest.DB(t)
-	s := persistence.New(db)
+	s := newStore(t)
 	now := time.Now().UTC().Truncate(time.Millisecond)
 	if err := s.AddVersion(ctx, plugin.Version{PluginID: "demo", Version: "1.0.0", Review: plugin.Approved, Manifest: manifest("demo", "1.0.0"), CreatedAt: now}); err != nil {
 		t.Fatal(err)
@@ -169,7 +173,7 @@ func TestApprovals(t *testing.T) {
 // running approvals left behind come back as stale.
 func TestLocksAndStaleApprovals(t *testing.T) {
 	ctx := t.Context()
-	s := persistence.New(dbtest.DB(t))
+	s := newStore(t)
 	now := time.Now().UTC().Truncate(time.Millisecond)
 	if err := s.AddVersion(ctx, plugin.Version{PluginID: "demo", Version: "1.0.0", Review: plugin.Approved, Manifest: manifest("demo", "1.0.0"), CreatedAt: now}); err != nil {
 		t.Fatal(err)

@@ -27,10 +27,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/luminyra/berth/internal/adapter/persistence/dbtest"
 	"github.com/luminyra/berth/internal/berth"
 	"github.com/luminyra/berth/internal/domain/plugin"
 	"github.com/luminyra/berth/internal/testkit"
+	"github.com/luminyra/cask/casktest"
 	"github.com/luminyra/dock"
 	"github.com/luminyra/seal"
 	"github.com/luminyra/seal/safe"
@@ -223,7 +223,7 @@ allow = ["127.0.0.0/8"]
 
 [log]
 level = "debug"
-`, keys["operator"][1], appID, keys["admin"][1], issuer, w.url, dbtest.URL(t), httpAddr, pagesAddr,
+`, keys["operator"][1], appID, keys["admin"][1], issuer, w.url, casktest.URL(t, "BERTH_TEST_DATABASE_URL"), httpAddr, pagesAddr,
 		"1:"+safe.GenerateKey(), base64.StdEncoding.EncodeToString(bridge), filepath.Join(dir, "blobs"), bun, filepath.Join(dir, "cells"))
 	path := filepath.Join(dir, "berth.toml")
 	if err := os.WriteFile(path, []byte(config), 0o600); err != nil {
