@@ -34,6 +34,7 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Two identical calls at once opened two approvals; the call is now locked while its approval is looked up and opened.
 - `session.close` sent its `DELETE` without a context, holding a call's result for up to the client's two-minute timeout when a server hung; it now has five seconds, past the caller's cancellation.
 - Package files are unpacked in sorted order, as intended.
+- sdk: `AsUser` replaces an authorization the context already carries. It added a second one, which berth refuses.
 
 ## [0.1.0] - 2026-12-18
 

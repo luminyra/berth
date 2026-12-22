@@ -13,4 +13,4 @@ h, err := berth.Webhooks{Secrets: secrets, Approval: notifyOwner}.Handler()
 mux.Handle("POST /hooks/berth", h)
 ```
 
-`c.Plugins` is the PluginService, called as a user with `berth.AsUser(ctx, token)`.
+`c.Plugins` is the PluginService, called as a user with `berth.AsUser(ctx, token)`, which replaces an authorization `ctx` already carries.

@@ -91,9 +91,14 @@ func Connect(cfg ClientConfig, opts rpc.ClientOptions) (*Client, error) {
 func (c *Client) Close() error { return c.conn.Close() }
 
 // AsUser makes the calls of the context as the user of a ward access
-// token, such as one a backend received from that user's client.
+// token, such as one a backend received from that user's client. It replaces
+// an authorization the context already carries, such as an earlier AsUser:
+// berth refuses a call with more than one.
 func AsUser(ctx context.Context, accessToken string) context.Context {
-	return metadata.AppendToOutgoingContext(ctx, authorizationKey, "Bearer "+accessToken)
+	md, _ := metadata.FromOutgoingContext(ctx)
+	md = md.Copy()
+	md.Set(authorizationKey, "Bearer "+accessToken)
+	return metadata.NewOutgoingContext(ctx, md)
 }
 
 // Event is something that happened in the app, for the plugins that

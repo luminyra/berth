@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -88,6 +89,14 @@ func TestAdmin(t *testing.T) {
 		t.Fatal(err)
 	} else {
 		_ = tlsClient.Close()
+	}
+}
+
+// A later AsUser takes the place of an earlier one.
+func TestAsUser(t *testing.T) {
+	md, _ := metadata.FromOutgoingContext(berth.AsUser(berth.AsUser(t.Context(), "token"), "other"))
+	if got := md.Get("authorization"); !slices.Equal(got, []string{"Bearer other"}) {
+		t.Fatalf("authorization %q", got)
 	}
 }
 
