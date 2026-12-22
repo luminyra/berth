@@ -527,7 +527,7 @@ func (s *Service) InstallTools(ctx context.Context, c Caller, installID string) 
 	}
 	out := make([]ToolInfo, 0, len(tools))
 	for _, t := range tools {
-		e := entry{served: served{install: in, version: v, app: app}, tool: t}
+		e := entry{install: in, version: v, app: app, tool: t}
 		out = append(out, ToolInfo{Name: plugin.Qualified(in.PluginID, t.Name), Tool: t, Permission: s.permission(c, e)})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
