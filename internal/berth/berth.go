@@ -378,7 +378,7 @@ func hostedRuntime(cfg Config, logger *slog.Logger) (*hosted.Pool, *hosted.Ticke
 		logger.Warn("berth: hosted plugins run as local processes, without a sandbox")
 		return hosted.NewPool(hosted.NewProcesses(hosted.ProcessConfig{Bun: h.Bun, Dir: h.Dir, Logger: logger}), pc), nil, nil
 	case "isle":
-		provider, err := opensandbox.New(h.Isle.Origin, h.Isle.APIKey)
+		provider, err := opensandbox.New(h.Isle.Origin, h.Isle.APIKey, "berth")
 		if err != nil {
 			return nil, nil, fmt.Errorf("hosted: %w", err)
 		}
