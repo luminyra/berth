@@ -27,6 +27,7 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- An error without a public message, such as two updates of an install at once, answered with its internal text, which may name tables and addresses. It now answers with the standard text of its status; the code and the reason are unchanged. Needs the next trans release (`Domain.MapCodes`).
 - Concurrent tool calls with an expiring OAuth access token renewed it each on their own, so later ones spent a rotated refresh token, which authorization servers may answer by revoking the sign-in, and an older token could overwrite a newer one. Renewals of an install now run one at a time: one per replica through a singleflight, and across replicas under the sign-in's row lock, renewing from the tokens read under it.
 - `Pool.Close` could deadlock with a cell that was starting, as the two took the pool's and the slot's locks in opposite orders.
 - A hosted cell replaced (its stamp changed), reaped or evicted while a call used it closed under the call; it now closes when its last call ends.

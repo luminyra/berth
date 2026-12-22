@@ -15,7 +15,6 @@ import (
 	"github.com/luminyra/berth/internal/adapter/machines"
 	"github.com/luminyra/berth/internal/adapter/secrets"
 	"github.com/luminyra/berth/internal/application/plugins"
-	"github.com/luminyra/errs"
 	"github.com/luminyra/seal"
 	"github.com/luminyra/seal/pass"
 	"github.com/luminyra/trans"
@@ -45,8 +44,10 @@ const (
 	OperatorTenant = "*"
 )
 
-// statuses are the trans codes of berth's error codes.
-var statuses = map[string]trans.Code{
+// toPublic turns berth's domain errors into trans errors, whose reason is
+// the error's BERTH_ code and whose message is its public one, or the
+// standard text of the status. Other errors pass, and trans hides them.
+var toPublic = ErrorDomain.MapCodes(map[string]trans.Code{
 	"BERTH_NOT_FOUND":            trans.NotFound,
 	"BERTH_NOT_ALLOWED":          trans.PermissionDenied,
 	"BERTH_FORBIDDEN":            trans.PermissionDenied,
@@ -66,23 +67,7 @@ var statuses = map[string]trans.Code{
 	"BERTH_DISABLED":             trans.FailedPrecondition,
 	"WRIT_CONFLICT":              trans.Aborted,
 	"WRIT_NOT_FOUND":             trans.NotFound,
-}
-
-// ToPublic turns berth's domain errors into trans errors, whose reason is
-// the error's BERTH_ code and whose message is its public one. Other
-// errors pass, and trans hides them.
-func ToPublic(err error) error {
-	code, _ := errs.Code.Outer(err)
-	status, ok := statuses[code]
-	if !ok {
-		return err
-	}
-	message, _ := errs.Public.Outer(err)
-	if message == "" {
-		message = err.Error()
-	}
-	return errs.Wrap(ErrorDomain.Error(status, code, message), err.Error())
-}
+})
 
 // Auth authenticates calls and finds their caller.
 type Auth struct {
@@ -260,6 +245,6 @@ func Middleware(auth Auth, logger *slog.Logger) []mw.Server {
 		mw.Authenticate(auth.Authenticate),
 		mw.Log(logger, mw.LogConfig{}),
 		mw.Authorize(seal.RequireScopes),
-		mw.MapErrors(ToPublic),
+		mw.MapErrors(toPublic),
 	}
 }
