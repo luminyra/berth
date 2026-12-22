@@ -15,7 +15,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -23,6 +22,7 @@ import (
 
 	"github.com/luminyra/berth/internal/application/plugins"
 	"github.com/luminyra/berth/internal/domain/plugin"
+	"github.com/luminyra/veto"
 )
 
 // Client runs sign-ins.
@@ -129,8 +129,7 @@ func secure(what, raw string) (*url.URL, error) {
 	if u.Scheme == "https" && u.Host != "" {
 		return u, nil
 	}
-	host := u.Hostname()
-	if ip := net.ParseIP(host); u.Scheme == "http" && (host == "localhost" || ip != nil && ip.IsLoopback()) {
+	if u.Scheme == "http" && veto.Loopback(u.Hostname()) {
 		return u, nil
 	}
 	return nil, fmt.Errorf("the %s is not https", what)

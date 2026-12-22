@@ -292,7 +292,7 @@ func assemble(cfg Config, o Options, base *slog.Logger, onClose func(func(contex
 		// A decided approval runs its tool within the call.
 		Deadline:        mw.DeadlineConfig{Default: 90 * time.Second, Max: 2 * time.Minute},
 		Middleware:      rpc.Middleware(auth, logger),
-		Gateway:         rest.Options{ForwardHeaders: rpc.IdentityHeaders, AllowCrossOrigin: true},
+		Gateway:         rest.Options{ForwardHeaders: ward.GatewayHeaders, AllowCrossOrigin: true},
 		WrapGateway:     pages.CORS,
 		Handlers:        handlers,
 		Ready:           app.ReadyHandler(),

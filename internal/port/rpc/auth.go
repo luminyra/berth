@@ -16,7 +16,6 @@ import (
 	"github.com/luminyra/berth/internal/adapter/secrets"
 	"github.com/luminyra/berth/internal/application/plugins"
 	"github.com/luminyra/seal"
-	"github.com/luminyra/seal/pass"
 	"github.com/luminyra/trans"
 	"github.com/luminyra/trans/rpc/mw"
 	ward "github.com/luminyra/ward/sdk"
@@ -148,13 +147,6 @@ func algorithm(token string) string {
 		return ""
 	}
 	return h.Alg
-}
-
-// IdentityHeaders are the headers that carry a gateway's signed identity.
-var IdentityHeaders = []string{
-	pass.HeaderIssuer, pass.HeaderSubject, pass.HeaderApp, pass.HeaderSession, pass.HeaderDevice,
-	pass.HeaderPlatform, pass.HeaderRoles, pass.HeaderOrg, pass.HeaderOrgRoles, pass.HeaderScopes,
-	pass.HeaderAuthMethod, pass.HeaderClientIP, pass.HeaderSignature,
 }
 
 // Caller returns the user or machine that made a call with a ward
