@@ -22,6 +22,7 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The pages listener sets write and idle timeouts.
 - Requires trans v0.7.1, trans/rpc v0.7.1 and trans/rest v0.6.1: a request with several authorization values is refused before berth's authenticator sees it.
 - Requires the latest Luminyra releases, among them isle v0.4.0 and isle/opensandbox v0.2.1 (a failing sandbox command returns an `*isle.CommandError` with its exit code and output, and errors wrap their cause) and hail v0.9.2 (webhook secrets shorter than 16 bytes are rejected; berth already requires `whsec_` secrets of at least 24 bytes).
+- Requires seal v0.9.2, resil v0.7.2, hail v0.9.3 and obs/telemetry v0.9.0: a webhook failure whose text holds NUL or invalid UTF-8 is retried with backoff, and the `http.server.*` metrics no longer carry `server.address` and `server.port`.
 
 ### Fixed
 

@@ -11,15 +11,15 @@ require (
 	github.com/luminyra/conf v0.5.1
 	github.com/luminyra/dock v0.2.0
 	github.com/luminyra/errs v0.2.0
-	github.com/luminyra/hail v0.9.2
+	github.com/luminyra/hail v0.9.3
 	github.com/luminyra/isle v0.4.0
 	github.com/luminyra/isle/opensandbox v0.2.1
 	github.com/luminyra/memo v0.9.2
 	github.com/luminyra/obs/otelcask v0.1.4
 	github.com/luminyra/obs/oteltrans v0.5.0
-	github.com/luminyra/obs/telemetry v0.8.1
-	github.com/luminyra/resil v0.7.1
-	github.com/luminyra/seal v0.9.1
+	github.com/luminyra/obs/telemetry v0.9.0
+	github.com/luminyra/resil v0.7.2
+	github.com/luminyra/seal v0.9.2
 	github.com/luminyra/silo v0.2.1
 	github.com/luminyra/sl v0.7.1
 	github.com/luminyra/srv v0.8.2
@@ -29,8 +29,8 @@ require (
 	github.com/luminyra/trans/rpc v0.7.1
 	github.com/luminyra/veto v0.3.3
 	github.com/luminyra/wake v0.2.2
-	github.com/luminyra/ward/api v0.4.1
-	github.com/luminyra/ward/sdk v0.8.1
+	github.com/luminyra/ward/api v0.5.0
+	github.com/luminyra/ward/sdk v0.8.3
 	github.com/luminyra/writ v0.5.0
 	google.golang.org/protobuf v1.36.12
 )
