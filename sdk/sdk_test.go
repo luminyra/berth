@@ -143,8 +143,14 @@ func TestWebhooks(t *testing.T) {
 	if code := send("POST", `{"type":"other","data":{}}`, true); code != http.StatusNoContent {
 		t.Fatalf("unknown type: %d", code)
 	}
-	if code := send("POST", `{`, true); code != http.StatusBadRequest {
-		t.Fatalf("bad body: %d", code)
+	// berth would send a body that does not decode again and again.
+	for _, body := range []string{`{`, `{"type":"install.created","data":"i1"}`} {
+		if code := send("POST", body, true); code != http.StatusNoContent {
+			t.Fatalf("bad body %s: %d", body, code)
+		}
+	}
+	if code := send("POST", strings.Repeat(" ", hail.DefaultMaxBody+1), true); code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("body over the limit: %d", code)
 	}
 	if code := send("POST", `{"type":"install.created","data":{}}`, false); code != http.StatusUnauthorized {
 		t.Fatalf("unsigned: %d", code)

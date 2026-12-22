@@ -25,6 +25,8 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Requires the latest Luminyra releases, among them isle v0.4.0 and isle/opensandbox v0.2.1 (a failing sandbox command returns an `*isle.CommandError` with its exit code and output, and errors wrap their cause) and hail v0.9.2 (webhook secrets shorter than 16 bytes are rejected; berth already requires `whsec_` secrets of at least 24 bytes).
 - Requires seal v0.9.2, resil v0.7.2, hail v0.9.3 and obs/telemetry v0.9.0: a webhook failure whose text holds NUL or invalid UTF-8 is retried with backoff, and the `http.server.*` metrics no longer carry `server.address` and `server.port`.
 
+- sdk: the webhook handler is hail's `Receiver`. A signed body that does not decode is logged and answered 204 instead of 400, and so is a handler's error marked with `resil.Stop`: berth sends anything but a 2xx again, and holds back the later notices of the install or approval meanwhile. A body over the limit is answered 413 instead of 401. Needs the next hail and trans/rpc releases.
+
 ### Fixed
 
 - An error without a public message, such as two updates of an install at once, answered with its internal text, which may name tables and addresses. It now answers with the standard text of its status; the code and the reason are unchanged. Needs the next trans release (`Domain.MapCodes`).

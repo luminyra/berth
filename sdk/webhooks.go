@@ -4,17 +4,21 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 
 	"github.com/luminyra/berth/event"
 	"github.com/luminyra/hail"
+	"github.com/luminyra/resil"
 )
 
 // Webhooks receives berth's webhooks to the app's backend: it verifies
 // each with the secrets of the app's webhook in berth's configuration,
 // decodes it and gives it to Install or Approval. A handler's error
 // answers 500, and berth sends the webhook again later; a webhook-id
-// already handled should then be dropped.
+// already handled should then be dropped. A body that does not decode, or
+// an error marked with resil.Stop, is logged and answered 204, since berth
+// would only send it again.
 type Webhooks struct {
 	// Secrets are the app's webhook secrets, whsec_..., every one berth
 	// may sign with while one rotates.
@@ -40,36 +44,24 @@ func (w Webhooks) Handler() (http.Handler, error) {
 		}
 		v.Secrets = append(v.Secrets, secret)
 	}
-	return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost {
-			http.Error(rw, "method not allowed", http.StatusMethodNotAllowed)
-			return
+	return &hail.Receiver{Verifier: v, Handle: w.handle, Logger: slog.With(slog.String("webhook", "berth"))}, nil
+}
+
+func (w Webhooks) handle(ctx context.Context, id string, body []byte) error {
+	typ, data, err := event.Decode(body)
+	if err != nil {
+		// No retry makes the body readable.
+		return resil.Stop(fmt.Errorf("berth: webhook body: %w", err))
+	}
+	switch d := data.(type) {
+	case event.Install:
+		if w.Install != nil {
+			return w.Install(ctx, id, typ, d)
 		}
-		body, err := v.VerifyRequest(r)
-		if err != nil {
-			http.Error(rw, "invalid signature", http.StatusUnauthorized)
-			return
+	case event.Approval:
+		if w.Approval != nil {
+			return w.Approval(ctx, id, typ, d)
 		}
-		typ, data, err := event.Decode(body)
-		if err != nil {
-			http.Error(rw, "invalid body", http.StatusBadRequest)
-			return
-		}
-		id := r.Header.Get(hail.HeaderID)
-		switch d := data.(type) {
-		case event.Install:
-			if w.Install != nil {
-				err = w.Install(r.Context(), id, typ, d)
-			}
-		case event.Approval:
-			if w.Approval != nil {
-				err = w.Approval(r.Context(), id, typ, d)
-			}
-		}
-		if err != nil {
-			http.Error(rw, "not handled", http.StatusInternalServerError)
-			return
-		}
-		rw.WriteHeader(http.StatusNoContent)
-	}), nil
+	}
+	return nil
 }

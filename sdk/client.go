@@ -17,7 +17,6 @@ package berth
 
 import (
 	"context"
-	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -25,10 +24,7 @@ import (
 	pluginv1 "github.com/luminyra/berth/api/gen/go/berth/plugin/v1"
 	"github.com/luminyra/trans/rpc"
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/metadata"
 )
-
-const authorizationKey = "authorization"
 
 // ErrNoAdminKey reports a call of Admin by a client that has no AdminKey.
 var ErrNoAdminKey = errors.New("berth: Admin needs ClientConfig.AdminKey")
@@ -55,8 +51,7 @@ type Client struct {
 	// calls carry ClientConfig.AdminKey, whatever their context says.
 	Admin pluginv1.AdminServiceClient
 
-	conn     *grpc.ClientConn
-	adminKey string
+	conn *grpc.ClientConn
 }
 
 // Dial returns a client of the berth that cfg names. It connects when
@@ -72,19 +67,22 @@ func Connect(cfg ClientConfig, opts rpc.ClientOptions) (*Client, error) {
 	if cfg.Address == "" {
 		return nil, errors.New("berth: Address is required")
 	}
-	if cfg.Insecure {
-		opts.TLS = nil
-	} else if opts.TLS == nil {
-		opts.TLS = &tls.Config{MinVersion: tls.VersionTLS12}
-	}
-	conn, err := rpc.Dial(cfg.Address, opts)
+	conn, err := rpc.DialTLS(cfg.Address, cfg.Insecure, opts)
 	if err != nil {
 		return nil, err
 	}
-	c := &Client{conn: conn, adminKey: strings.TrimSpace(cfg.AdminKey)}
-	c.Plugins = pluginv1.NewPluginServiceClient(conn)
-	c.Admin = pluginv1.NewAdminServiceClient(admin{c})
-	return c, nil
+	adminKey := strings.TrimSpace(cfg.AdminKey)
+	admin := rpc.WithContext(conn, func(ctx context.Context) (context.Context, error) {
+		if adminKey == "" {
+			return ctx, ErrNoAdminKey
+		}
+		return rpc.WithBearer(ctx, adminKey), nil
+	})
+	return &Client{
+		Plugins: pluginv1.NewPluginServiceClient(conn),
+		Admin:   pluginv1.NewAdminServiceClient(admin),
+		conn:    conn,
+	}, nil
 }
 
 // Close closes the connection.
@@ -95,10 +93,7 @@ func (c *Client) Close() error { return c.conn.Close() }
 // an authorization the context already carries, such as an earlier AsUser:
 // berth refuses a call with more than one.
 func AsUser(ctx context.Context, accessToken string) context.Context {
-	md, _ := metadata.FromOutgoingContext(ctx)
-	md = md.Copy()
-	md.Set(authorizationKey, "Bearer "+accessToken)
-	return metadata.NewOutgoingContext(ctx, md)
+	return rpc.WithBearer(ctx, accessToken)
 }
 
 // Event is something that happened in the app, for the plugins that
@@ -145,33 +140,4 @@ func (c *Client) Decide(ctx context.Context, approvalID string, approve bool, re
 	return c.Admin.DecideAppApproval(ctx, &pluginv1.DecideAppApprovalRequest{
 		ApprovalId: approvalID, Approve: approve, Reason: reason, DecidedBy: decidedBy,
 	})
-}
-
-// admin makes AdminService calls with the client's admin key.
-type admin struct{ c *Client }
-
-func (a admin) context(ctx context.Context) (context.Context, error) {
-	if a.c.adminKey == "" {
-		return ctx, ErrNoAdminKey
-	}
-	md, _ := metadata.FromOutgoingContext(ctx)
-	md = md.Copy()
-	md.Set(authorizationKey, "Bearer "+a.c.adminKey)
-	return metadata.NewOutgoingContext(ctx, md), nil
-}
-
-func (a admin) Invoke(ctx context.Context, method string, args, reply any, opts ...grpc.CallOption) error {
-	ctx, err := a.context(ctx)
-	if err != nil {
-		return err
-	}
-	return a.c.conn.Invoke(ctx, method, args, reply, opts...)
-}
-
-func (a admin) NewStream(ctx context.Context, desc *grpc.StreamDesc, method string, opts ...grpc.CallOption) (grpc.ClientStream, error) {
-	ctx, err := a.context(ctx)
-	if err != nil {
-		return nil, err
-	}
-	return a.c.conn.NewStream(ctx, desc, method, opts...)
 }
