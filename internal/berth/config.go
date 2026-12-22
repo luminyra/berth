@@ -5,11 +5,9 @@ package berth
 
 import (
 	"crypto/sha256"
-	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"flag"
-	"fmt"
 	"io"
 	"net/netip"
 	"net/url"
@@ -26,6 +24,7 @@ import (
 	"github.com/luminyra/hail"
 	"github.com/luminyra/obs/telemetry"
 	"github.com/luminyra/seal"
+	"github.com/luminyra/seal/box"
 	"github.com/luminyra/seal/safe"
 	"github.com/luminyra/silo"
 	"github.com/luminyra/sl"
@@ -305,162 +304,217 @@ func keyHash(s string) ([sha256.Size]byte, error) {
 	return hash, nil
 }
 
-// BridgeKey decodes the bridge key.
+// bridgeKey decodes the bridge key.
 func (s Secrets) bridgeKey() ([]byte, error) {
-	for _, enc := range []*base64.Encoding{base64.StdEncoding, base64.RawStdEncoding, base64.URLEncoding, base64.RawURLEncoding} {
-		if b, err := enc.DecodeString(s.BridgeKey); err == nil {
-			if len(b) < 32 {
-				return nil, errors.New("must be at least 32 bytes")
-			}
-			return b, nil
-		}
-	}
-	return nil, errors.New("must be base64")
-}
-
-type problems struct{ list []veto.Violation }
-
-func (p *problems) add(field, format string, args ...any) {
-	p.list = append(p.list, veto.Violation{Field: field, Reason: "INVALID", Message: fmt.Sprintf(format, args...)})
-}
-
-func (p *problems) check(field string, err error) {
+	b, err := box.DecodeBase64(s.BridgeKey)
 	if err != nil {
-		p.add(field, "%s", err)
+		return nil, errors.New("must be base64")
 	}
+	if len(b) < 32 {
+		return nil, errors.New("must be at least 32 bytes")
+	}
+	return b, nil
 }
 
 func at(list string, i int) string { return list + "[" + strconv.Itoa(i) + "]" }
 
-func checkOrigin(p *problems, field, raw string) {
+func checkOrigin(p *veto.Collector, field, raw string) {
 	u, err := url.Parse(raw)
 	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || (u.Path != "" && u.Path != "/") || u.RawQuery != "" {
-		p.add(field, "must be an http(s) origin, such as https://berth.example")
+		p.Addf(field, "must be an http(s) origin, such as https://berth.example")
 	}
 }
 
-// Validate reports every invalid setting at once, as a *veto.Error.
+// Validate reports every invalid setting at once, as a *veto.Error. The
+// sections check themselves, in methods that conf does not call a second
+// time; what is left relates one to another.
 func (c *Config) Validate() error {
-	var p problems
+	var p veto.Collector
 	if len(c.Apps) == 0 {
-		p.add("apps", "must list at least one app")
+		p.Addf("apps", "must list at least one app")
 	}
-	seen, keyIDs := map[string]bool{}, map[string]bool{}
-	checkKey := func(field string, k Key) {
-		if k.Name == "" || k.ID == "" {
-			p.add(field, "needs a name and an id")
-		}
-		if keyIDs[k.ID] {
-			p.add(field+".id", "is used twice")
-		}
-		keyIDs[k.ID] = true
-		if _, err := keyHash(k.Hash); err != nil {
-			p.add(field+".hash", "%s", err)
-		}
-	}
+	apps := map[string]bool{}
 	for i, a := range c.Apps {
-		field := at("apps", i)
-		switch {
-		case a.ID == "" || strings.ContainsAny(a.ID, "/ \t"):
-			p.add(field+".id", "must be an app ID without slashes or spaces")
-		case seen[a.ID]:
-			p.add(field+".id", "is listed twice")
+		p.Check(at("apps", i), a.validate())
+		if a.ID != "" && apps[a.ID] {
+			p.Addf(at("apps", i)+".id", "is listed twice")
 		}
-		seen[a.ID] = true
-		if a.SecretKey != "" && !strings.HasPrefix(a.SecretKey, "sk_") {
-			p.add(field+".secret_key", "must be a secret key that ward issued, starting with sk_")
-		}
-		if a.Plugins != "" && a.Plugins != "open" && a.Plugins != "closed" {
-			p.add(field+".plugins", "must be open or closed")
-		}
-		if _, err := plugin.ParsePermission(a.DefaultPermission); err != nil {
-			p.add(field+".default_permission", "must be allow, ask or deny")
-		}
-		for j, r := range a.ReturnURLs {
-			if u, err := url.Parse(r); err != nil || u.Scheme == "" || u.User != nil || u.Fragment != "" ||
-				u.Host == "" && (u.Scheme == "https" || u.Scheme == "http") {
-				p.add(at(field+".return_urls", j), "must be an absolute URL prefix with a host and no user info or fragment")
-			}
-		}
-		for j, o := range a.FrameAncestors {
-			checkOrigin(&p, at(field+".frame_ancestors", j), o)
-		}
-		for j, k := range a.AdminKeys {
-			checkKey(at(field+".admin_keys", j), k)
-		}
-		if a.Webhook.Enabled {
-			if u, err := url.Parse(a.Webhook.URL); err != nil || u.Scheme != "https" && u.Scheme != "http" || u.Host == "" {
-				p.add(field+".webhook.url", "must be an http(s) URL")
-			}
-			if len(a.Webhook.Secrets) == 0 {
-				p.add(field+".webhook.secrets", "must have a secret")
-			}
-			for j, s := range a.Webhook.Secrets {
-				if _, err := hail.ParseSecret(s); err != nil {
-					p.add(at(field+".webhook.secrets", j), "%s", err)
-				}
-			}
+		apps[a.ID] = true
+		if c.Ward != nil && a.SecretKey == "" {
+			p.Addf(at("apps", i)+".secret_key", "is required to ask ward who owns a machine")
 		}
 	}
 	for i, k := range c.Operators {
-		checkKey(at("operators", i), k)
+		p.Check(at("operators", i), k.validate())
 	}
-	if c.HTTP.PublicURL != "" {
-		checkOrigin(&p, "http.public_url", c.HTTP.PublicURL)
-	}
-	if c.Pages.PublicURL != "" {
-		checkOrigin(&p, "pages.public_url", c.Pages.PublicURL)
-		if c.Pages.PublicURL == c.HTTP.PublicURL {
-			p.add("pages.public_url", "must be another origin than http.public_url")
-		}
-	}
-	if c.Secrets.Keyring != "" {
-		if _, err := safe.ParseKeyring(c.Secrets.Keyring); err != nil {
-			p.add("secrets.keyring", "%s", err)
-		}
-	}
-	if c.Secrets.BridgeKey != "" {
-		if _, err := c.Secrets.bridgeKey(); err != nil {
-			p.add("secrets.bridge_key", "%s", err)
-		}
-	}
-	if c.Storage.Bucket == nil && c.Storage.Dir == "" {
-		p.add("storage", "needs a bucket or a dir")
-	}
-	if c.Storage.Bucket != nil {
-		p.check("storage.bucket", c.Storage.Bucket.Validate())
-	}
-	switch c.Hosted.Runtime {
-	case "off", "process":
-	case "isle":
-		i := c.Hosted.Isle
-		if i.Provider != "opensandbox" {
-			p.add("hosted.isle.provider", "must be opensandbox")
-		}
-		if i.Origin == "" || i.APIKey == "" || i.Image == "" || i.CellURL == "" {
-			p.add("hosted.isle", "needs origin, api_key, image and cell_url")
-		}
-		if c.Internal.Disabled && i.CellAddr == "" {
-			p.add("internal.disabled", "isle cells fetch their jobs from the internal listener unless hosted.isle.cell_addr is set")
-		}
-	default:
-		p.add("hosted.runtime", "must be isle, process or off")
-	}
+	c.checkKeyIDs(&p)
 	if c.Ward != nil {
-		if c.Ward.Address == "" {
-			p.add("ward.address", "is required")
-		}
-		for i, a := range c.Apps {
-			if a.SecretKey == "" {
-				p.add(at("apps", i)+".secret_key", "is required to ask ward who owns a machine")
+		p.Check("ward", c.Ward.validate())
+	}
+	p.Check("http", c.HTTP.validate())
+	p.Check("pages", c.Pages.validate())
+	if c.Pages.PublicURL != "" && c.Pages.PublicURL == c.HTTP.PublicURL {
+		p.Addf("pages.public_url", "must be another origin than http.public_url")
+	}
+	p.Check("secrets", c.Secrets.validate())
+	p.Check("storage", c.Storage.validate())
+	p.Check("hosted", c.Hosted.validate())
+	if c.Hosted.Runtime == "isle" && c.Internal.Disabled && c.Hosted.Isle.CellAddr == "" {
+		p.Addf("internal.disabled", "isle cells fetch their jobs from the internal listener unless hosted.isle.cell_addr is set")
+	}
+	p.Check("limits", c.Limits.validate())
+	return p.Err()
+}
+
+// checkKeyIDs reports the admin and operator keys that share an ID.
+func (c *Config) checkKeyIDs(p *veto.Collector) {
+	seen := map[string]bool{}
+	check := func(field string, keys []Key) {
+		for i, k := range keys {
+			if seen[k.ID] {
+				p.Addf(at(field, i)+".id", "is used twice")
 			}
+			seen[k.ID] = true
 		}
 	}
-	if c.Limits.PerMinute <= 0 || c.Limits.Burst <= 0 {
-		p.add("limits", "per_minute and burst must be positive")
+	for i, a := range c.Apps {
+		check(at("apps", i)+".admin_keys", a.AdminKeys)
 	}
-	if len(p.list) == 0 {
+	check("operators", c.Operators)
+}
+
+// validate checks an app's settings.
+func (a App) validate() error {
+	var p veto.Collector
+	if a.ID == "" || strings.ContainsAny(a.ID, "/ \t") {
+		p.Addf("id", "must be an app ID without slashes or spaces")
+	}
+	if a.SecretKey != "" && !strings.HasPrefix(a.SecretKey, "sk_") {
+		p.Addf("secret_key", "must be a secret key that ward issued, starting with sk_")
+	}
+	if a.Plugins != "" && a.Plugins != "open" && a.Plugins != "closed" {
+		p.Addf("plugins", "must be open or closed")
+	}
+	if _, err := plugin.ParsePermission(a.DefaultPermission); err != nil {
+		p.Addf("default_permission", "must be allow, ask or deny")
+	}
+	for i, r := range a.ReturnURLs {
+		if u, err := url.Parse(r); err != nil || u.Scheme == "" || u.User != nil || u.Fragment != "" ||
+			u.Host == "" && (u.Scheme == "https" || u.Scheme == "http") {
+			p.Addf(at("return_urls", i), "must be an absolute URL prefix with a host and no user info or fragment")
+		}
+	}
+	for i, o := range a.FrameAncestors {
+		checkOrigin(&p, at("frame_ancestors", i), o)
+	}
+	for i, k := range a.AdminKeys {
+		p.Check(at("admin_keys", i), k.validate())
+	}
+	p.Check("webhook", a.Webhook.validate())
+	return p.Err()
+}
+
+// validate checks a key's record.
+func (k Key) validate() error {
+	var p veto.Collector
+	if k.Name == "" || k.ID == "" {
+		p.Addf("", "needs a name and an id")
+	}
+	_, err := keyHash(k.Hash)
+	p.Check("hash", err)
+	return p.Err()
+}
+
+// validate checks an enabled webhook.
+func (w Webhook) validate() error {
+	if !w.Enabled {
 		return nil
 	}
-	return &veto.Error{Violations: p.list}
+	var p veto.Collector
+	if u, err := url.Parse(w.URL); err != nil || u.Scheme != "https" && u.Scheme != "http" || u.Host == "" {
+		p.Addf("url", "must be an http(s) URL")
+	}
+	if len(w.Secrets) == 0 {
+		p.Addf("secrets", "must have a secret")
+	}
+	for i, s := range w.Secrets {
+		_, err := hail.ParseSecret(s)
+		p.Check(at("secrets", i), err)
+	}
+	return p.Err()
+}
+
+// validate checks how to reach ward.
+func (w WardAPI) validate() error {
+	return veto.Field("address", w.Address, veto.Required)
+}
+
+// validate checks the public URL, which conf requires.
+func (h HTTP) validate() error {
+	var p veto.Collector
+	if h.PublicURL != "" {
+		checkOrigin(&p, "public_url", h.PublicURL)
+	}
+	return p.Err()
+}
+
+// validate checks the public URL, which conf requires.
+func (c Pages) validate() error {
+	var p veto.Collector
+	if c.PublicURL != "" {
+		checkOrigin(&p, "public_url", c.PublicURL)
+	}
+	return p.Err()
+}
+
+// validate checks the keys, which conf requires.
+func (s Secrets) validate() error {
+	var p veto.Collector
+	if s.Keyring != "" {
+		_, err := safe.ParseKeyring(s.Keyring)
+		p.Check("keyring", err)
+	}
+	if s.BridgeKey != "" {
+		_, err := s.bridgeKey()
+		p.Check("bridge_key", err)
+	}
+	return p.Err()
+}
+
+// validate checks where packages are kept.
+func (s Storage) validate() error {
+	var p veto.Collector
+	if s.Bucket == nil && s.Dir == "" {
+		p.Addf("", "needs a bucket or a dir")
+	}
+	if s.Bucket != nil {
+		p.Check("bucket", s.Bucket.Validate())
+	}
+	return p.Err()
+}
+
+// validate checks the runtime of hosted plugins.
+func (h Hosted) validate() error {
+	var p veto.Collector
+	switch h.Runtime {
+	case "off", "process":
+	case "isle":
+		if h.Isle.Provider != "opensandbox" {
+			p.Addf("isle.provider", "must be opensandbox")
+		}
+		if h.Isle.Origin == "" || h.Isle.APIKey == "" || h.Isle.Image == "" || h.Isle.CellURL == "" {
+			p.Addf("isle", "needs origin, api_key, image and cell_url")
+		}
+	default:
+		p.Addf("runtime", "must be isle, process or off")
+	}
+	return p.Err()
+}
+
+// validate checks the limits.
+func (l Limits) validate() error {
+	if l.PerMinute <= 0 || l.Burst <= 0 {
+		return errors.New("per_minute and burst must be positive")
+	}
+	return nil
 }
