@@ -57,6 +57,15 @@ type AppPolicy struct {
 	ReturnURLs []string
 }
 
+// allows reports whether the app offers a plugin: as it decided, or else as
+// the policy says.
+func (p AppPolicy) allows(a plugin.AppPlugin, decided bool) bool {
+	if decided {
+		return a.Allowed
+	}
+	return p.Open
+}
+
 // Options configure the service.
 type Options struct {
 	Store     Store

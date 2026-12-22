@@ -25,15 +25,68 @@ import (
 // 55 seconds, which it shares with magpie.
 const CallTimeout = 60 * time.Second
 
-// entry is a tool that one of the caller's installs serves.
-type entry struct {
-	// name is what the endpoint calls it.
-	name    string
+// served is an install whose plugin may run.
+type served struct {
 	install *plugin.Install
 	version plugin.Version
-	tool    plugin.Tool
 	// app is the app's decision on the plugin.
 	app plugin.AppPlugin
+}
+
+// entry is a tool that one of the caller's installs serves.
+type entry struct {
+	served
+	// name is what the endpoint calls it.
+	name string
+	tool plugin.Tool
+}
+
+// served returns the installs whose plugins the app offers and whose
+// versions are approved, in their order.
+func (s *Service) served(ctx context.Context, app string, installs []*plugin.Install) ([]served, error) {
+	if len(installs) == 0 {
+		return nil, nil
+	}
+	policy, err := s.policy(app)
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]string, len(installs))
+	for i, in := range installs {
+		ids[i] = in.PluginID
+	}
+	decided, err := s.o.Store.AppPlugins(ctx, app, ids...)
+	if err != nil {
+		return nil, err
+	}
+	decisions := make(map[string]plugin.AppPlugin, len(decided))
+	for _, a := range decided {
+		decisions[a.PluginID] = a
+	}
+	installed, err := s.o.Store.InstalledVersions(ctx, installs)
+	if err != nil {
+		return nil, err
+	}
+	type key struct{ plugin, version string }
+	versions := make(map[key]plugin.Version, len(installed))
+	for _, v := range installed {
+		versions[key{v.PluginID, v.Version}] = v
+	}
+	out := make([]served, 0, len(installs))
+	for _, in := range installs {
+		a, ok := decisions[in.PluginID]
+		if !policy.allows(a, ok) {
+			continue
+		}
+		v, ok := versions[key{in.PluginID, in.Version}]
+		if !ok {
+			return nil, errs.Wrap(plugin.ErrNotFound, "version "+in.PluginID+"@"+in.Version)
+		}
+		if v.Installable() {
+			out = append(out, served{install: in, version: v, app: a})
+		}
+	}
+	return out, nil
 }
 
 // entries lists the tools that serve the caller, through the endpoint of
@@ -58,30 +111,20 @@ func (s *Service) entries(ctx context.Context, c Caller, pluginID string) ([]ent
 		}
 		chosen[in.PluginID] = in
 	}
-	var out []entry
+	serving := make([]*plugin.Install, 0, len(chosen))
 	for _, id := range slices.Sorted(maps.Keys(chosen)) {
-		in := chosen[id]
-		if !in.Serves(c.Agent) {
-			continue
+		if in := chosen[id]; in.Serves(c.Agent) {
+			serving = append(serving, in)
 		}
-		ok, err := s.allowed(ctx, c.App, id)
-		if err != nil {
-			return nil, err
-		}
-		if !ok {
-			continue
-		}
-		v, err := s.o.Store.Version(ctx, id, in.Version)
-		if err != nil {
-			return nil, err
-		}
-		if !v.Installable() {
-			continue
-		}
-		app, _, err := s.o.Store.AppPlugin(ctx, c.App, id)
-		if err != nil {
-			return nil, err
-		}
+	}
+	servedInstalls, err := s.served(ctx, c.App, serving)
+	if err != nil {
+		return nil, err
+	}
+	var out []entry
+	for _, sv := range servedInstalls {
+		in, v := sv.install, sv.version
+		id := in.PluginID
 		tools := v.Manifest.Tools
 		if v.Manifest.Runtime == plugin.Remote {
 			listed, err := s.remoteTools(ctx, c, in, v)
@@ -102,7 +145,7 @@ func (s *Service) entries(ctx context.Context, c Caller, pluginID string) ([]ent
 			if pluginID == "" {
 				name = plugin.Qualified(id, t.Name)
 			}
-			out = append(out, entry{name: name, install: in, version: v, tool: t, app: app})
+			out = append(out, entry{served: sv, name: name, tool: t})
 		}
 	}
 	return out, nil
@@ -309,12 +352,27 @@ func (s *Service) Server(ctx context.Context, c Caller, pluginID string) (*dock.
 	if err != nil {
 		return nil, err
 	}
-	for _, e := range entries {
-		if err := srv.Add(s.dockTool(c, e)); err != nil {
-			s.o.Logger.WarnContext(ctx, "tool not served", slog.String("tool", e.name), slog.Any("error", err))
-		}
+	tools := make([]dock.Tool, len(entries))
+	for i, e := range entries {
+		tools[i] = s.dockTool(c, e)
 	}
+	s.addTools(ctx, srv, tools)
 	return srv, nil
+}
+
+// addTools adds tools at once, since each Add copies the server's table.
+// dock then takes all or none, so it halves a set that is refused until the
+// tools at fault are alone, and leaves those out.
+func (s *Service) addTools(ctx context.Context, srv *dock.Server, tools []dock.Tool) {
+	err := srv.Add(tools...)
+	switch {
+	case err == nil:
+	case len(tools) == 1:
+		s.o.Logger.WarnContext(ctx, "tool not served", slog.String("tool", tools[0].Name()), slog.Any("error", err))
+	default:
+		s.addTools(ctx, srv, tools[:len(tools)/2])
+		s.addTools(ctx, srv, tools[len(tools)/2:])
+	}
 }
 
 func (s *Service) instructions(entries []entry, pluginID string) string {
@@ -469,7 +527,7 @@ func (s *Service) InstallTools(ctx context.Context, c Caller, installID string) 
 	}
 	out := make([]ToolInfo, 0, len(tools))
 	for _, t := range tools {
-		e := entry{install: in, version: v, tool: t, app: app}
+		e := entry{served: served{install: in, version: v, app: app}, tool: t}
 		out = append(out, ToolInfo{Name: plugin.Qualified(in.PluginID, t.Name), Tool: t, Permission: s.permission(c, e)})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })

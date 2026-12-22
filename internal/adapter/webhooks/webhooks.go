@@ -35,9 +35,13 @@ func (q Queue) Notify(ctx context.Context, app string, notices ...plugins.Notice
 	return q.Q.Enqueue(ctx, nil, events...)
 }
 
-// Deliver enqueues an app event for an install's plugin.
-func (q Queue) Deliver(ctx context.Context, d plugins.HookDelivery) error {
-	return q.Q.Enqueue(ctx, nil, hail.Event{Tenant: hookTenant + d.InstallID, Key: d.InstallID, Type: d.Type, Payload: d.Payload})
+// Deliver enqueues app events for the plugins of installs.
+func (q Queue) Deliver(ctx context.Context, ds ...plugins.HookDelivery) error {
+	events := make([]hail.Event, len(ds))
+	for i, d := range ds {
+		events[i] = hail.Event{Tenant: hookTenant + d.InstallID, Key: d.InstallID, Type: d.Type, Payload: d.Payload}
+	}
+	return q.Q.Enqueue(ctx, nil, events...)
 }
 
 // AppEndpoint is an app backend's webhook.

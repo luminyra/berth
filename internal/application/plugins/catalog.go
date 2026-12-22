@@ -492,10 +492,7 @@ func (s *Service) allowed(ctx context.Context, app, id string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if ok {
-		return a.Allowed, nil
-	}
-	return policy.Open, nil
+	return policy.allows(a, ok), nil
 }
 
 // offered returns the version of a plugin that the app's users install:

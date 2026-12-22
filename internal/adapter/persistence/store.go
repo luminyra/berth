@@ -201,6 +201,24 @@ func (s *Store) Versions(ctx context.Context, pluginID string) ([]plugin.Version
 	return out, err
 }
 
+func (s *Store) InstalledVersions(ctx context.Context, installs []*plugin.Install) ([]plugin.Version, error) {
+	type ref struct {
+		PluginID string `json:"plugin_id"`
+		Version  string `json:"version"`
+	}
+	refs := make([]ref, len(installs))
+	for i, in := range installs {
+		refs[i] = ref{in.PluginID, in.Version}
+	}
+	pos, err := s.db.List[versionPO](ctx, "SELECT "+versionColumns+` FROM versions WHERE (plugin_id, version) IN
+		(SELECT plugin_id, version FROM jsonb_to_recordset(@refs) AS r (plugin_id TEXT, version TEXT))`, cask.Args{"refs": cask.JSON[[]ref]{V: refs}})
+	out := make([]plugin.Version, len(pos))
+	for i, po := range pos {
+		out[i] = po.domain()
+	}
+	return out, err
+}
+
 func (s *Store) SetReview(ctx context.Context, pluginID, version string, review plugin.Review, note string) error {
 	res, err := s.db.Exec(ctx, "UPDATE versions SET review = @review, review_note = @note WHERE plugin_id = @plugin AND version = @version",
 		cask.Args{"plugin": pluginID, "version": version, "review": string(review), "note": note})
@@ -235,8 +253,13 @@ func (s *Store) AppPlugin(ctx context.Context, app, pluginID string) (plugin.App
 	return po.domain(), true, nil
 }
 
-func (s *Store) AppPlugins(ctx context.Context, app string) ([]plugin.AppPlugin, error) {
-	pos, err := s.db.List[appPluginPO](ctx, "SELECT "+appPluginColumns+" FROM app_plugins WHERE app_id = @app ORDER BY plugin_id", cask.Args{"app": app})
+func (s *Store) AppPlugins(ctx context.Context, app string, pluginIDs ...string) ([]plugin.AppPlugin, error) {
+	q, args := "SELECT "+appPluginColumns+" FROM app_plugins WHERE app_id = @app", cask.Args{"app": app}
+	if len(pluginIDs) > 0 {
+		q += " AND plugin_id IN (@plugins)"
+		args["plugins"] = pluginIDs
+	}
+	pos, err := s.db.List[appPluginPO](ctx, q+" ORDER BY plugin_id", args)
 	out := make([]plugin.AppPlugin, len(pos))
 	for i, po := range pos {
 		out[i] = po.domain()

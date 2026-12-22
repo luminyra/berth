@@ -129,33 +129,26 @@ func (s *Service) publish(ctx context.Context, e AppEvent) (int, error) {
 	if err != nil {
 		return 0, err
 	}
+	installs = slices.DeleteFunc(installs, func(in *plugin.Install) bool { return !in.Enabled })
 	n := 0
 	err = s.o.Store.Tx(ctx, func(ctx context.Context) error {
-		n = 0
-		for _, in := range installs {
-			if !in.Enabled {
-				continue
-			}
-			v, err := s.o.Store.Version(ctx, in.PluginID, in.Version)
-			if err != nil {
-				return err
-			}
-			m := v.Manifest
-			if m.Hooks == nil || !v.Installable() || !subscribes(m.Hooks.Events, e.Type) {
-				continue
-			}
-			if ok, err := s.allowed(ctx, in.App, in.PluginID); err != nil || !ok {
-				continue
-			}
-			if err := s.o.Hooks.Deliver(ctx, HookDelivery{
-				InstallID: in.ID(), PluginID: in.PluginID, Version: in.Version, URL: m.Hooks.URL, Secret: v.HookSecret,
-				Type: e.Type, Payload: payload,
-			}); err != nil {
-				return err
-			}
-			n++
+		list, err := s.served(ctx, e.App, installs)
+		if err != nil {
+			return err
 		}
-		return nil
+		var deliveries []HookDelivery
+		for _, sv := range list {
+			hooks := sv.version.Manifest.Hooks
+			if hooks == nil || !subscribes(hooks.Events, e.Type) {
+				continue
+			}
+			deliveries = append(deliveries, HookDelivery{
+				InstallID: sv.install.ID(), PluginID: sv.install.PluginID, Version: sv.install.Version, URL: hooks.URL, Secret: sv.version.HookSecret,
+				Type: e.Type, Payload: payload,
+			})
+		}
+		n = len(deliveries)
+		return s.o.Hooks.Deliver(ctx, deliveries...)
 	})
 	return n, err
 }

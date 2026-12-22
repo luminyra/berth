@@ -26,6 +26,7 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Requires seal v0.9.2, resil v0.7.2, hail v0.9.3 and obs/telemetry v0.9.0: a webhook failure whose text holds NUL or invalid UTF-8 is retried with backoff, and the `http.server.*` metrics no longer carry `server.address` and `server.port`.
 
 - sdk: the webhook handler is hail's `Receiver`. A signed body that does not decode is logged and answered 204 instead of 400, and so is a handler's error marked with `resil.Stop`: berth sends anything but a 2xx again, and holds back the later notices of the install or approval meanwhile. A body over the limit is answered 413 instead of 401. Needs the next hail and trans/rpc releases.
+- An MCP request and a published app event read the versions and the app's decisions of all their installs in one query each instead of three and two per plugin, and the tools are added to the server at once. Building the server for 40 plugins of 10 tools takes 1.5 to 3.0 ms instead of 12 to 16 ms on a local database, and 1.7 MB instead of 8.0 MB. A tool that the server refuses is still left out alone, with a warning.
 
 ### Fixed
 

@@ -28,10 +28,15 @@ type Store interface {
 	AddVersion(ctx context.Context, v plugin.Version) error
 	Version(ctx context.Context, pluginID, version string) (plugin.Version, error)
 	Versions(ctx context.Context, pluginID string) ([]plugin.Version, error)
+	// InstalledVersions returns the versions that installs run. One that is
+	// gone is not among them.
+	InstalledVersions(ctx context.Context, installs []*plugin.Install) ([]plugin.Version, error)
 	SetReview(ctx context.Context, pluginID, version string, review plugin.Review, note string) error
 
 	AppPlugin(ctx context.Context, app, pluginID string) (plugin.AppPlugin, bool, error)
-	AppPlugins(ctx context.Context, app string) ([]plugin.AppPlugin, error)
+	// AppPlugins returns an app's decisions on the plugins, or on every
+	// plugin it decided of without any.
+	AppPlugins(ctx context.Context, app string, pluginIDs ...string) ([]plugin.AppPlugin, error)
 	SaveAppPlugin(ctx context.Context, a plugin.AppPlugin) error
 
 	// SaveInstall inserts a new install or updates one at the version it
@@ -200,7 +205,7 @@ type Notice struct {
 
 // Hooks delivers app events to the plugins that subscribe to them.
 type Hooks interface {
-	Deliver(ctx context.Context, d HookDelivery) error
+	Deliver(ctx context.Context, ds ...HookDelivery) error
 }
 
 // HookDelivery is one app event for one install.
