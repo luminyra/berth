@@ -1,6 +1,10 @@
+<img align="right" src="https://images.luminyra.dev/luminyra/github/berth/logo-v5.webp" alt="A brass mooring bollard wrapped in coral rope." width="96" height="96">
+
 # berth
 
 berth is the plugin platform of luminyra's apps. An app's users install plugins. The plugins give the users' AI agents tools over MCP, and give the app pages. The app stops adapting each integration by hand: a mail account, a knowledge base or a mini app is a plugin, installed and switched on per user or organization.
+
+<p align="center"><img src="https://images.luminyra.dev/luminyra/github/berth/cover.webp" alt="Two rowboats are tied to a wooden pier with one berth open." width="640"></p>
 
 - **Two runtimes.** A *remote* plugin is an MCP server at a URL, with a manifest. berth proxies its tools with the user's credential or OAuth 2.1 sign-in. A *hosted* plugin is an npm package in [magpie](https://github.com/yetone/magpie)'s community format. berth runs it in a Bun host, so magpie-community tool plugins run unchanged.
 - **One MCP endpoint per agent.** `/mcp` serves every tool the caller's installs give, named `<plugin>__<tool>`. `/mcp/plugins/{plugin}` serves one plugin's tools by their own names. Both speak Streamable HTTP through [dock](https://github.com/luminyra/dock), and calls run as the agent's owner.
@@ -125,6 +129,8 @@ magpie-community's `packages/calc` runs unchanged; the end-to-end tests import i
 |---|---|
 | `POST /mcp` | every tool of the caller's installs, `<plugin>__<tool>` |
 | `POST /mcp/plugins/{plugin}` | one plugin's tools, by their own names |
+
+<p align="center"><a href="https://images.luminyra.dev/luminyra/github/berth/demo.webp"><img src="https://images.luminyra.dev/luminyra/github/berth/demo.webp" alt="The calculator tool is calc__eval at /mcp and eval at /mcp/plugins/calc. Both return 3/10 for 0.1 + 0.2." width="760"></a></p>
 
 The caller is authenticated by a ward access token (or a gateway's signed identity). A machine's token names its owner with `owner_id`; otherwise, with `[ward]` configured, berth asks ward. The caller's tools are those of its owner's user installs and of its organization's installs, a user's own install winning over the organization's, that are enabled, serve that agent, are offered by the app and are at an approved version. Hosts are checked against `http.mcp_hosts` against DNS rebinding. Calls are rate-limited per app and caller, and every call is audited.
 
