@@ -6,6 +6,10 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.2.0, sdk 0.2.0] - 2026-12-27
+
+Released as `v0.2.0`, `sdk/v0.2.0`.
+
 ### Added
 
 - `hosted.isle.cell_addr` serves the cell API on a listener of its own, apart from the internal listener's `/metrics` and probes, which sandboxes then cannot reach.
