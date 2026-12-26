@@ -5,15 +5,16 @@ go 1.27.0
 require (
 	github.com/jackc/pgx/v5 v5.13.0
 	github.com/luminyra/berth/api v0.1.0
-	github.com/luminyra/cask v0.7.0
+	github.com/luminyra/cask v0.8.0
+	github.com/luminyra/cask/casktest v0.1.0
 	github.com/luminyra/codec v0.6.0
 	github.com/luminyra/conc v0.5.1
 	github.com/luminyra/conf v0.5.1
 	github.com/luminyra/dock v0.2.0
 	github.com/luminyra/errs v0.2.0
 	github.com/luminyra/hail v0.9.3
-	github.com/luminyra/isle v0.4.0
-	github.com/luminyra/isle/opensandbox v0.2.1
+	github.com/luminyra/isle v0.5.0
+	github.com/luminyra/isle/opensandbox v0.3.0
 	github.com/luminyra/memo v0.9.2
 	github.com/luminyra/obs/otelcask v0.1.4
 	github.com/luminyra/obs/oteltrans v0.5.0
@@ -24,10 +25,10 @@ require (
 	github.com/luminyra/sl v0.7.1
 	github.com/luminyra/srv v0.8.2
 	github.com/luminyra/tick v0.3.1
-	github.com/luminyra/trans v0.7.1
+	github.com/luminyra/trans v0.8.0
 	github.com/luminyra/trans/rest v0.6.1
 	github.com/luminyra/trans/rpc v0.7.1
-	github.com/luminyra/veto v0.3.3
+	github.com/luminyra/veto v0.4.0
 	github.com/luminyra/wake v0.2.2
 	github.com/luminyra/ward/api v0.5.0
 	github.com/luminyra/ward/sdk v0.8.3
