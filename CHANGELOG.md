@@ -40,6 +40,7 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `session.close` sent its `DELETE` without a context, holding a call's result for up to the client's two-minute timeout when a server hung; it now has five seconds, past the caller's cancellation.
 - Package files are unpacked in sorted order, as intended.
 - sdk: `AsUser` replaces an authorization the context already carries. It added a second one, which berth refuses.
+- sdk: requires hail v0.10.0 and trans/rpc v0.8.1, which have what it uses. With the versions that it named before, it built only next to the other repositories, in a workspace.
 
 ## [0.1.0] - 2026-12-18
 

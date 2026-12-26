@@ -5,9 +5,9 @@ go 1.27
 require (
 	github.com/luminyra/berth/api v0.1.0
 	github.com/luminyra/berth/event v0.1.0
-	github.com/luminyra/hail v0.9.2
+	github.com/luminyra/hail v0.10.0
 	github.com/luminyra/resil v0.7.1
-	github.com/luminyra/trans/rpc v0.7.1
+	github.com/luminyra/trans/rpc v0.8.1
 	google.golang.org/grpc v1.86.0
 )
 
@@ -17,7 +17,7 @@ require (
 	github.com/luminyra/disc v0.5.2 // indirect
 	github.com/luminyra/errs v0.2.0 // indirect
 	github.com/luminyra/fp v0.3.0 // indirect
-	github.com/luminyra/trans v0.7.1 // indirect
+	github.com/luminyra/trans v0.8.0 // indirect
 	github.com/luminyra/trans/proto v0.3.4 // indirect
 	github.com/luminyra/trans/rest v0.6.1 // indirect
 	github.com/luminyra/veto v0.3.3 // indirect
