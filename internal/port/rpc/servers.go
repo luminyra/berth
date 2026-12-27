@@ -258,7 +258,7 @@ func (s *BridgeServer) CallTool(ctx context.Context, r *pluginv1.CallToolRequest
 	if err != nil {
 		return nil, err
 	}
-	return resultOf(res), nil
+	return resultOf(res)
 }
 
 func (s *BridgeServer) GetOptions(ctx context.Context, _ *pluginv1.GetOptionsRequest) (*pluginv1.Options, error) {
@@ -490,7 +490,10 @@ func (s *AdminServer) ListAudit(ctx context.Context, r *pluginv1.ListAuditReques
 		return nil, err
 	}
 	for _, e := range page.Events {
-		attrs, _ := json.Marshal(e.Attrs)
+		attrs, err := json.Marshal(e.Attrs)
+		if err != nil {
+			return nil, err
+		}
 		out.Events = append(out.Events, &pluginv1.AuditEvent{
 			Id: e.ID, OccurTime: ts(e.OccurredAt), ActorKind: string(e.Actor.Kind), ActorId: e.Actor.ID, OnBehalfOf: e.Actor.OnBehalfOf.ID,
 			Action: e.Action, ResourceType: e.Resource.Type, ResourceId: e.Resource.ID, Outcome: string(e.Outcome), Reason: e.Reason, AttrsJson: string(attrs),

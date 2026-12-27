@@ -265,4 +265,5 @@ type PageGrant struct {
 	InstallID string
 	PluginID  string
 	PageID    string
+	Version   string
 }

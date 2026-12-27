@@ -39,6 +39,7 @@ const (
 	ClaimInstall  = "install_id"
 	ClaimPlugin   = "plugin_id"
 	ClaimPage     = "page_id"
+	ClaimVersion  = "plugin_version"
 	ClaimOrg      = "org_id"
 	ClaimOrgRoles = "org_roles"
 )
@@ -48,7 +49,7 @@ func (p Pages) Mint(ctx context.Context, g plugins.PageGrant) (string, time.Time
 	if ttl <= 0 {
 		ttl = 15 * time.Minute
 	}
-	extra := map[string]any{ClaimInstall: g.InstallID, ClaimPlugin: g.PluginID, ClaimPage: g.PageID}
+	extra := map[string]any{ClaimInstall: g.InstallID, ClaimPlugin: g.PluginID, ClaimPage: g.PageID, ClaimVersion: g.Version}
 	if g.Org != "" {
 		extra[ClaimOrg] = g.Org
 		extra[ClaimOrgRoles] = g.OrgRoles

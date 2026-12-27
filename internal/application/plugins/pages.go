@@ -36,22 +36,17 @@ func (s *Service) OpenPage(ctx context.Context, c Caller, installID, pageID stri
 	if err != nil {
 		return OpenedPage{}, err
 	}
-	if !in.Enabled {
-		return OpenedPage{}, plugin.ErrDisabledInstall
-	}
-	if ok, err := s.allowed(ctx, c.App, in.PluginID); err != nil || !ok {
-		return OpenedPage{}, cmpErr(err, plugin.ErrNotAllowed)
-	}
-	v, err := s.o.Store.Version(ctx, in.PluginID, in.Version)
+	sv, err := s.active(ctx, in)
 	if err != nil {
 		return OpenedPage{}, err
 	}
+	v := sv.version
 	page, ok := v.Manifest.Page(pageID)
 	if !ok {
 		return OpenedPage{}, plugin.ErrNotFound
 	}
 	token, exp, err := s.o.Pages.Mint(ctx, PageGrant{App: c.App, User: c.User, Org: c.Org, OrgRoles: c.OrgRoles,
-		InstallID: in.ID(), PluginID: in.PluginID, PageID: page.ID})
+		InstallID: in.ID(), PluginID: in.PluginID, PageID: page.ID, Version: in.Version})
 	if err != nil {
 		return OpenedPage{}, err
 	}
@@ -74,13 +69,6 @@ func PagePath(pluginID, version, file string) string {
 	return "/v/" + pluginID + "/" + url.PathEscape(version) + "/" + strings.Join(parts, "/")
 }
 
-func cmpErr(err, fallback error) error {
-	if err != nil {
-		return err
-	}
-	return fallback
-}
-
 // Bridge is a page's grant, as the bridge's caller.
 type Bridge struct {
 	PageGrant
@@ -90,20 +78,23 @@ func (b Bridge) caller() Caller {
 	return Caller{App: b.App, User: b.User, Org: b.Org, OrgRoles: b.OrgRoles}
 }
 
-// install returns the bridge's install, as long as its user still sees it.
-func (s *Service) bridgeInstall(ctx context.Context, b Bridge) (*plugin.Install, plugin.Version, error) {
+// bridgeInstall verifies a page's original grant against the live install.
+func (s *Service) bridgeInstall(ctx context.Context, b Bridge) (served, error) {
 	in, err := s.readable(ctx, b.caller(), b.InstallID)
 	if err != nil {
-		return nil, plugin.Version{}, err
+		return served{}, err
 	}
-	if in.PluginID != b.PluginID {
-		return nil, plugin.Version{}, plugin.ErrNotFound
+	if in.PluginID != b.PluginID || in.Version != b.Version {
+		return served{}, plugin.ErrNotFound
 	}
-	if !in.Enabled {
-		return nil, plugin.Version{}, plugin.ErrDisabledInstall
+	sv, err := s.active(ctx, in)
+	if err != nil {
+		return served{}, err
 	}
-	v, err := s.o.Store.Version(ctx, in.PluginID, in.Version)
-	return in, v, err
+	if _, ok := sv.version.Manifest.Page(b.PageID); !ok {
+		return served{}, plugin.ErrNotFound
+	}
+	return sv, nil
 }
 
 // BridgeCall calls a tool of the page's own plugin as the page's user. A
@@ -111,13 +102,11 @@ func (s *Service) bridgeInstall(ctx context.Context, b Bridge) (*plugin.Install,
 // itself before calling.
 func (s *Service) BridgeCall(ctx context.Context, b Bridge, tool string, args json.RawMessage) (*dock.Result, error) {
 	c := b.caller()
-	in, v, err := s.bridgeInstall(ctx, b)
+	sv, err := s.bridgeInstall(ctx, b)
 	if err != nil {
 		return nil, err
 	}
-	if ok, err := s.allowed(ctx, c.App, in.PluginID); err != nil || !ok {
-		return nil, cmpErr(err, plugin.ErrNotAllowed)
-	}
+	in, v := sv.install, sv.version
 	if name, t, ok := plugin.Split(tool); ok && name == in.PluginID {
 		tool = t
 	}
@@ -136,11 +125,7 @@ func (s *Service) BridgeCall(ctx context.Context, b Bridge, tool string, args js
 	if !ok {
 		return nil, plugin.Invalid("tool", "the plugin has no tool "+tool)
 	}
-	app, _, err := s.o.Store.AppPlugin(ctx, c.App, in.PluginID)
-	if err != nil {
-		return nil, err
-	}
-	e := entry{name: tool, install: in, version: v, tool: t, app: app}
+	e := entry{name: tool, served: sv, tool: t}
 	call, err := dock.NewCall(tool, args, principal(c))
 	if err != nil {
 		return nil, plugin.Invalid("arguments", "must be a JSON object")
@@ -161,7 +146,7 @@ func (s *Service) BridgeCall(ctx context.Context, b Bridge, tool string, args js
 	}
 	ctx, cancel := context.WithTimeout(ctx, CallTimeout)
 	defer cancel()
-	res, err := s.run(ctx, c, e, json.RawMessage(call.Arguments))
+	res, err := s.run(ctx, c, e, call.Arguments)
 	if err != nil {
 		outcome, reason = "failed", err.Error()
 		return nil, err
@@ -174,17 +159,21 @@ func (s *Service) BridgeCall(ctx context.Context, b Bridge, tool string, args js
 
 // BridgeOptions returns the page's install's options.
 func (s *Service) BridgeOptions(ctx context.Context, b Bridge) (map[string]any, error) {
-	in, _, err := s.bridgeInstall(ctx, b)
+	sv, err := s.bridgeInstall(ctx, b)
 	if err != nil {
 		return nil, err
 	}
-	return in.Options, nil
+	return sv.install.Options, nil
 }
 
 // SetBridgeOptions replaces the page's install's options, when its user may
 // change the install.
 func (s *Service) SetBridgeOptions(ctx context.Context, b Bridge, options map[string]any) (map[string]any, error) {
-	in, err := s.UpdateInstall(ctx, UpdateRequest{Caller: b.caller(), InstallID: b.InstallID, Change: plugin.Change{Options: nonNil(options)}})
+	sv, err := s.bridgeInstall(ctx, b)
+	if err != nil {
+		return nil, err
+	}
+	in, err := s.UpdateInstall(ctx, UpdateRequest{Caller: b.caller(), Revision: sv.install.Root.Version(), InstallID: b.InstallID, Change: plugin.Change{Options: nonNil(options)}})
 	if err != nil {
 		return nil, err
 	}

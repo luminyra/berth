@@ -113,10 +113,14 @@ func structOf(m map[string]any) *structpb.Struct {
 	s, err := structpb.NewStruct(m)
 	if err != nil {
 		// values that do not fit protobuf, such as large integers, go through JSON
-		raw, _ := json.Marshal(m)
-		var clean map[string]any
-		_ = json.Unmarshal(raw, &clean)
-		s, _ = structpb.NewStruct(clean)
+		raw, err := json.Marshal(m)
+		if err != nil {
+			return nil
+		}
+		s = &structpb.Struct{}
+		if err := s.UnmarshalJSON(raw); err != nil {
+			return nil
+		}
 	}
 	return s
 }
@@ -145,6 +149,8 @@ func approvalStateOf(s plugin.ApprovalState) pluginv1.ApprovalState {
 	switch s {
 	case plugin.ApprovalPending, plugin.ApprovalRunning:
 		return pluginv1.ApprovalState_APPROVAL_STATE_PENDING
+	case plugin.ApprovalCancelled:
+		return pluginv1.ApprovalState_APPROVAL_STATE_CANCELLED
 	case plugin.ApprovalDenied:
 		return pluginv1.ApprovalState_APPROVAL_STATE_DENIED
 	case plugin.ApprovalDone:
@@ -161,6 +167,8 @@ func approvalStateFrom(s pluginv1.ApprovalState) plugin.ApprovalState {
 	switch s {
 	case pluginv1.ApprovalState_APPROVAL_STATE_PENDING:
 		return plugin.ApprovalPending
+	case pluginv1.ApprovalState_APPROVAL_STATE_CANCELLED:
+		return plugin.ApprovalCancelled
 	case pluginv1.ApprovalState_APPROVAL_STATE_DENIED:
 		return plugin.ApprovalDenied
 	case pluginv1.ApprovalState_APPROVAL_STATE_DONE:
@@ -199,8 +207,11 @@ func appPluginOf(a plugin.AppPlugin) *pluginv1.AppPlugin {
 	return &pluginv1.AppPlugin{AppId: a.App, PluginId: a.PluginID, Allowed: a.Allowed, PinnedVersion: a.Pinned, ToolPermissions: permissionsOf(a.Permissions)}
 }
 
-func resultOf(r *dock.Result) *pluginv1.CallToolResponse {
-	raw, _ := json.Marshal(r)
+func resultOf(r *dock.Result) (*pluginv1.CallToolResponse, error) {
+	raw, err := json.Marshal(r)
+	if err != nil {
+		return nil, err
+	}
 	out := &pluginv1.CallToolResponse{ResultJson: string(raw), IsError: r.IsError}
 	for _, c := range r.Content {
 		if c.Type == "text" {
@@ -216,5 +227,5 @@ func resultOf(r *dock.Result) *pluginv1.CallToolResponse {
 			out.Structured = structOf(m)
 		}
 	}
-	return out
+	return out, nil
 }

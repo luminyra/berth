@@ -18,15 +18,17 @@ import (
 	"github.com/luminyra/hail"
 )
 
-func get(t *testing.T, url string) (*http.Response, string) {
+func get(t *testing.T, url string) (int, http.Header, string) {
 	t.Helper()
-	res, err := http.Get(url)
+	res, err := http.DefaultClient.Do(request(t, http.MethodGet, url, nil))
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer res.Body.Close()
-	b, _ := io.ReadAll(res.Body)
-	return res, string(b)
+	b, err := readBody(res)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return res.StatusCode, res.Header, string(b)
 }
 
 // A user opens a hosted plugin's page: berth serves its files from the
@@ -56,19 +58,19 @@ func TestPageAndBridge(t *testing.T) {
 		t.Fatalf("opened %+v", opened)
 	}
 
-	res, body := get(t, opened.URL)
-	csp := res.Header.Get("Content-Security-Policy")
-	if res.StatusCode != 200 || !strings.Contains(body, "_magpie/bridge.js") || !strings.Contains(csp, "sandbox allow-scripts") ||
+	status, header, body := get(t, opened.URL)
+	csp := header.Get("Content-Security-Policy")
+	if status != http.StatusOK || !strings.Contains(body, "_magpie/bridge.js") || !strings.Contains(csp, "sandbox allow-scripts") ||
 		!strings.Contains(csp, "connect-src "+e.api+"/v1/bridge/") {
-		t.Fatalf("page: %d %q %s", res.StatusCode, csp, body)
+		t.Fatalf("page: %d %q %s", status, csp, body)
 	}
-	if res, body := get(t, e.pages+"/v/notes/1.0.0/_magpie/bridge.js"); res.StatusCode != 200 || !strings.Contains(body, "window.magpie") {
-		t.Fatalf("bridge.js: %d", res.StatusCode)
+	if status, _, body := get(t, e.pages+"/v/notes/1.0.0/_magpie/bridge.js"); status != http.StatusOK || !strings.Contains(body, "window.magpie") {
+		t.Fatalf("bridge.js: %d", status)
 	}
-	if res, _ := get(t, e.pages+"/v/notes/1.0.0/package.json"); res.StatusCode != 404 {
-		t.Fatalf("package.json served: %d", res.StatusCode)
+	if status, _, _ := get(t, e.pages+"/v/notes/1.0.0/package.json"); status != http.StatusNotFound {
+		t.Fatalf("package.json served: %d", status)
 	}
-	if res, _ := get(t, e.pages+"/v/notes/1.0.0/../calc/0.1.0/index.mjs"); res.StatusCode == 200 {
+	if status, _, _ := get(t, e.pages+"/v/notes/1.0.0/../calc/0.1.0/index.mjs"); status == http.StatusOK {
 		t.Fatal("a path outside the package was served")
 	}
 
@@ -94,14 +96,16 @@ func TestPageAndBridge(t *testing.T) {
 	// The user's token is not a page's.
 	e.call("GET", "/v1/bridge/options", userToken, nil, 403, nil)
 	// The bridge answers browsers from any origin, for pages on theirs.
-	req, _ := http.NewRequest(http.MethodOptions, e.api+"/v1/bridge/tools/greet:call", nil)
+	req := request(t, http.MethodOptions, e.api+"/v1/bridge/tools/greet:call", nil)
 	req.Header.Set("Origin", e.pages)
 	req.Header.Set("Access-Control-Request-Method", "POST")
 	pre, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}
-	pre.Body.Close()
+	if err := pre.Body.Close(); err != nil {
+		t.Fatal(err)
+	}
 	if pre.Header.Get("Access-Control-Allow-Origin") == "" {
 		t.Fatalf("preflight: %d %v", pre.StatusCode, pre.Header)
 	}
@@ -127,7 +131,7 @@ func TestEventsReachHooks(t *testing.T) {
 		bodies <- b
 	}))
 	t.Cleanup(hook.Close)
-	manifest, _ := json.Marshal(map[string]any{
+	manifest := mustJSON(t, map[string]any{
 		"name": "Demo", "version": "1.0.0", "url": remoteURL,
 		"hooks": map[string]any{"url": hook.URL, "secret": secret.Encode(), "events": []string{"message.*"}},
 	})

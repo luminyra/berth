@@ -157,20 +157,10 @@ func (s *Service) entries(ctx context.Context, c Caller, pluginID string) ([]ent
 	for _, sv := range servedInstalls {
 		in, v := sv.install, sv.version
 		id := in.PluginID
-		tools := v.Manifest.Tools
-		if v.Manifest.Runtime == plugin.Remote {
-			listed, err := s.remoteTools(ctx, c, in, v)
-			switch {
-			case err == nil:
-				tools = listed
-			case len(tools) == 0:
-				s.o.Logger.WarnContext(ctx, "remote plugin's tools not listed", slog.String("plugin", id), slog.String("install", in.ID()), slog.Any("error", err))
-				continue
-			default:
-				// The declared tools stand in; their calls fail as the
-				// server does.
-				s.o.Logger.WarnContext(ctx, "remote plugin's tools not listed; showing the declared ones", slog.String("plugin", id), slog.Any("error", err))
-			}
+		tools, err := s.installTools(ctx, c, in, v)
+		if err != nil {
+			s.o.Logger.WarnContext(ctx, "remote plugin's tools not listed", slog.String("plugin", id), slog.String("install", in.ID()), slog.Any("error", err))
+			continue
 		}
 		for _, t := range tools {
 			name := t.Name
@@ -181,6 +171,20 @@ func (s *Service) entries(ctx context.Context, c Caller, pluginID string) ([]ent
 		}
 	}
 	return out, nil
+}
+
+// installTools keeps the owner view and MCP discovery in sync. Remote
+// manifests pin the reviewed names, not the server's input schemas.
+func (s *Service) installTools(ctx context.Context, c Caller, in *plugin.Install, v plugin.Version) ([]plugin.Tool, error) {
+	if v.Manifest.Runtime != plugin.Remote {
+		return v.Manifest.Tools, nil
+	}
+	listed, err := s.remoteTools(ctx, c, in, v)
+	if err != nil && len(v.Manifest.Tools) > 0 {
+		s.o.Logger.WarnContext(ctx, "remote plugin's tools not listed; showing the declared ones", slog.String("plugin", in.PluginID), slog.String("install", in.ID()), slog.Any("error", err))
+		return v.Manifest.Tools, nil
+	}
+	return listed, err
 }
 
 // remoteTools lists the tools of a remote plugin from its server, cached
@@ -235,9 +239,9 @@ func (s *Service) target(ctx context.Context, c Caller, in *plugin.Install, v pl
 		}
 	}
 	h := sha256.New()
-	fmt.Fprintf(h, "%s\x00%s\x00%d\x00", v.Version, v.Integrity, in.Root.Version())
+	_, _ = fmt.Fprintf(h, "%s\x00%s\x00%d\x00", v.Version, v.Integrity, in.Root.Version())
 	for _, name := range slices.Sorted(maps.Keys(sealed)) {
-		fmt.Fprintf(h, "%s\x00%s\x00", name, sealed[name])
+		_, _ = fmt.Fprintf(h, "%s\x00%s\x00", name, sealed[name])
 	}
 	t.Stamp = hex.EncodeToString(h.Sum(nil))[:16]
 	if m.Runtime == plugin.Hosted {
@@ -545,23 +549,17 @@ func (s *Service) InstallTools(ctx context.Context, c Caller, installID string) 
 	if err != nil {
 		return nil, err
 	}
-	v, err := s.o.Store.Version(ctx, in.PluginID, in.Version)
+	sv, err := s.active(ctx, in)
 	if err != nil {
 		return nil, err
 	}
-	app, _, err := s.o.Store.AppPlugin(ctx, c.App, in.PluginID)
+	tools, err := s.installTools(ctx, c, in, sv.version)
 	if err != nil {
 		return nil, err
-	}
-	tools := v.Manifest.Tools
-	if len(tools) == 0 && v.Manifest.Runtime == plugin.Remote {
-		if tools, err = s.remoteTools(ctx, c, in, v); err != nil {
-			return nil, err
-		}
 	}
 	out := make([]ToolInfo, 0, len(tools))
 	for _, t := range tools {
-		e := entry{install: in, version: v, app: app, tool: t}
+		e := entry{served: sv, tool: t}
 		out = append(out, ToolInfo{Name: plugin.Qualified(in.PluginID, t.Name), Tool: t, Permission: s.permission(c, e)})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })

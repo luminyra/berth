@@ -227,9 +227,9 @@ func BridgeOf(c *seal.Claims) (plugins.Bridge, error) {
 		return v
 	}
 	g := plugins.PageGrant{App: c.Tenant, User: c.Subject, InstallID: str(secrets.ClaimInstall), PluginID: str(secrets.ClaimPlugin),
-		PageID: str(secrets.ClaimPage), Org: str(secrets.ClaimOrg)}
+		PageID: str(secrets.ClaimPage), Version: str(secrets.ClaimVersion), Org: str(secrets.ClaimOrg)}
 	_ = json.Unmarshal(c.Raw[secrets.ClaimOrgRoles], &g.OrgRoles)
-	if g.InstallID == "" || g.PluginID == "" || g.User == "" {
+	if g.InstallID == "" || g.PluginID == "" || g.User == "" || g.PageID == "" || g.Version == "" {
 		return plugins.Bridge{}, errNotBridge
 	}
 	return plugins.Bridge{PageGrant: g}, nil

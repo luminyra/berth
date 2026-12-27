@@ -152,27 +152,21 @@ func (s *Service) handleUpdate(ctx context.Context, r UpdateRequest) (*plugin.In
 		return in, nil
 	}
 	ch := r.Change
-	version := in.Version
+	var v plugin.Version
 	if ch.Version != nil && *ch.Version != in.Version {
-		_, offered, err := s.offered(ctx, c.App, in.PluginID)
+		sv, err := s.permitted(ctx, in, *ch.Version)
 		if err != nil {
 			return nil, err
 		}
-		v, err := s.o.Store.Version(ctx, in.PluginID, *ch.Version)
+		if pin := sv.app.Pinned; pin != "" && pin != *ch.Version {
+			return nil, plugin.Invalid("version", "the app pins version "+pin)
+		}
+		v = sv.version
+	} else {
+		v, err = s.o.Store.Version(ctx, in.PluginID, in.Version)
 		if err != nil {
 			return nil, err
 		}
-		if !v.Installable() {
-			return nil, plugin.ErrNotApproved
-		}
-		if a, ok, _ := s.o.Store.AppPlugin(ctx, c.App, in.PluginID); ok && a.Pinned != "" && a.Pinned != offered.Version {
-			return nil, plugin.Invalid("version", "the app pins version "+a.Pinned)
-		}
-		version = v.Version
-	}
-	v, err := s.o.Store.Version(ctx, in.PluginID, version)
-	if err != nil {
-		return nil, err
 	}
 	if ch.Options != nil {
 		if ch.Options, err = mergeOptions(v.Manifest.Options, ch.Options); err != nil {
@@ -290,7 +284,10 @@ func (s *Service) info(ctx context.Context, in *plugin.Install) (InstallInfo, er
 	info := InstallInfo{Install: in, Version: v}
 	for name := range creds {
 		if name == plugin.OAuthName {
-			info.SignedIn = true
+			if v.Manifest.NeedsSignIn() {
+				t, err := s.openToken(in.ID(), creds[name])
+				info.SignedIn = err == nil && t.Access != "" && t.matches(OAuthTarget{App: in.App, Plugin: in.PluginID, Server: v.Manifest.Server}) && (s.fresh(t) || t.Refresh != "")
+			}
 			continue
 		}
 		info.Credentials = append(info.Credentials, name)
