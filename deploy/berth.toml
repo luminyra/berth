@@ -28,6 +28,10 @@ frame_ancestors = []
 # The operators who run the market: berth admin-key -name ops -operator.
 # operators = [{ name = "ops", id = "", hash = "" }]
 
+# Optional operator-owned OAuth clients for remote plugins are top-level
+# [[oauth_clients]] entries. See deploy/acceptance.md for Google and Entra
+# examples. Keep client secrets in the private configuration only.
+
 [auth]
 issuer = "http://localhost:8081"
 # Optional: where to fetch the keys when <issuer>/.well-known/jwks.json is
@@ -71,19 +75,30 @@ bridge_key = ""
 # bucket = { endpoint = "...", bucket = "berth", access_key_id = "...", secret_access_key = "..." }
 dir = "/var/lib/berth"
 
+# Replicas sharing a database schema spend the same per-caller budget.
+[limits]
+per_minute = 120
+burst = 30
+
 [hosted]
 # isle runs hosted plugins in sandboxes, for plugins from anyone; process
 # runs them as local Bun processes, for development and trusted plugins
 # only; off runs none, and berth serves remote plugins alone.
 runtime = "off"
+# Keep these values and the OpenSandbox endpoint consistent across replicas.
+max_cells = 200
+idle = "10m"
 
 # [hosted.isle]
 # origin = "https://opensandbox.example"
 # api_key = ""
 # image = "registry.example/berth-host:1"   # deploy/host.Dockerfile
-# cell_url = "http://berth:9100/cell"       # berth's cell API, as sandboxes reach it
-# cell_addr = ":9101"                       # a listener of its own, apart from /metrics; then cell_url uses it
-# network = "restricted"
+# network = "restricted"                    # requires dns+nft and the current host image
+# Only legacy ticket delivery with externally enforced isolation uses these.
+# The private URL may balance requests across upgraded replicas that share
+# the same PostgreSQL schema and sealing keys.
+# cell_url = "http://berth:9101/cell"
+# cell_addr = ":9101"                       # a listener apart from /metrics
 
 [market]
 sync_every = "1h"

@@ -1,4 +1,4 @@
-<img align="right" src="https://images.luminyra.dev/luminyra/github/berth/logo-v5.webp" alt="A brass mooring bollard wrapped in coral rope." width="96" height="96">
+<img align="right" src="https://images.luminyra.dev/luminyra/github/berth/logo-v6.webp" alt="A brass mooring bollard wrapped in coral rope." width="96" height="96">
 
 # berth
 
@@ -12,7 +12,7 @@ berth is the plugin platform of luminyra's apps. An app's users install plugins.
 - **Permissions and approvals.** Each tool call is allowed, denied, or waits for approval. The app, the user's install, the manifest and the app's default decide, in that order. A waiting call becomes an approval. The app's backend hears of it by webhook and puts it before the owner. Once approved, the call runs once, as sent, and the agent asking again gets the result.
 - **Per-agent switches.** An install serves every agent of its owner, or only those the owner picked.
 - **Pages.** A plugin's page is served from a sandboxed origin of its own under a strict Content-Security-Policy. A bridge script lets the page call its plugin's tools and options with a short-lived token. The [bridge contract](#the-page-bridge) is all a host app implements, whether in a webview or an iframe.
-- **Events.** berth tells the app's backend of installs and approvals with signed webhooks. The backend publishes its own events to the remote plugins that subscribe to them.
+- **Events.** berth tells the app's backend of installs and approvals with signed webhooks. The backend publishes its own events to subscribed remote and hosted plugins.
 - **Audit and limits.** Every call, decision and change is in a hash-chained audit trail ([wake](https://github.com/luminyra/wake)). Each caller's calls are rate-limited.
 
 ## Contents
@@ -23,7 +23,22 @@ berth is the plugin platform of luminyra's apps. An app's users install plugins.
 
 ## Status
 
-Unreleased. The configuration, the API, the manifest and the error codes may change.
+Current release: `v0.3.0`. The configuration, the API, the manifest and the error codes may change.
+
+**Upgrading from v0.2.0.** Back up the database, configuration and blob store. Pause imports, registry sync and new calls. Drain running jobs and resolve pending approvals before stopping the old replicas. Rebuild the host image under a new tag or digest. Start one new replica to apply [pending migrations](internal/adapter/persistence/migrations), then upgrade the rest before resuming traffic. Keep the original migrations intact.
+
+- Both known versions of `0007_sign_in_claims.sql` upgrade in place. Berth validates the original checksum and applies 0008 to align the schema, preserving existing flows and credentials. Never run the archived SQL manually or edit `cask_migrations`. Investigate any other checksum mismatch before continuing.
+- Existing packages keep their old keys. New packages and pages use immutable content-specific paths. Old replicas cannot read these paths or process hosted event deliveries.
+- Approval history is retained. Old pending calls lack an install revision and must be requested again. Reopen pages to get version-bound grants and restart any OAuth browser flows in progress. Existing saved credentials remain in place.
+- Every replica must use the same sealing keys. Drain legacy HTTP ticket jobs before switching replicas. A PostgreSQL crash or failover can discard these short-lived jobs.
+
+**Upgrading from v0.1.0.** Stop all replicas and back up the database and configuration. Point `psql` at berth's database and schema. From the repository root, run the [one-time upgrade](scripts/upgrade-v0.1.0.sql) before starting the new version.
+
+```sh
+psql -X -v ON_ERROR_STOP=1 -f scripts/upgrade-v0.1.0.sql
+```
+
+The script checks the completed v0.1.0 migration and adds the index for running approvals in one transaction. Skip it on a new or already upgraded database. To go back, stop berth and restore the backup and old configuration together. Writes after the backup will be lost.
 
 ## Quick start
 
@@ -60,7 +75,17 @@ The user's agents, ward machines whose tokens name their owner, then call `calc_
  pages origin :8081 ─▶ /v/{plugin}/{version}/{file}  (package files, bridge.js)
 ```
 
-berth is stateless apart from PostgreSQL and its blob store (a [silo](https://github.com/luminyra/silo) bucket, or a directory for one replica). The hosted cells of a replica are its own cache. Rate limits are per replica.
+berth is stateless apart from PostgreSQL and its blob store (a [silo](https://github.com/luminyra/silo) bucket, or a directory for one replica). Replicas share the call budget and the OpenSandbox cache through PostgreSQL.
+
+### Running multiple replicas
+
+Use the same database schema, blob bucket, signing and sealing keys, app policies, OAuth registrations, rate settings and OpenSandbox endpoint on each replica.
+
+- A caller has one token bucket per app across all replicas. PostgreSQL supplies the clock. A failed quota check returns `BERTH_UNAVAILABLE`. An exhausted bucket returns `BERTH_RATE_LIMITED`.
+- With `runtime = "isle"`, `hosted.max_cells` bounds the shared cache of installed sandboxes. The cache key includes the install, its revision and credentials stamp, and the host image and runtime settings. Each replica caches its own handles and tool descriptions. A process can stop without deleting a sandbox another replica uses.
+- Calls reserve the instance before uploading a job. An idle sweep runs every minute and releases unused instances. When the cache fills, the least recently used idle instance goes first. If every slot is busy, a new launch fails. Jobs have a 90-second upper bound and abandoned reservations expire after two minutes. The provider's hard expiry bounds the lifetime of an orphan after a crash.
+- The OpenSandbox launcher uses Isle's command API with the remaining request budget, capped at 60 seconds including host startup. A network check failure stops the new job. An invalid instance is retired after outstanding leases end. A missing instance is replaced on the next independent request. Commands are never replayed automatically.
+- Package inspection uses a short-lived sandbox outside the install cache. Local Bun processes belong to the replica that started them. Keep process mode for development and trusted plugins.
 
 ## Plugins
 
@@ -98,8 +123,8 @@ The `magpie` section is magpie's own. The optional `berth` section adds what mag
   "name": "Mail",
   "version": "1.0.0",
   "url": "https://mcp.mail.example/mcp",
-  "auth": { "type": "oauth2", "oauth": { "scopes": ["mail.read"] } },
-  "tools": [{ "name": "inbox" }, { "name": "send", "permission": "ask" }],
+  "auth": { "type": "oauth2", "oauth": { "scopes": ["mail.read", "mail.send"] } },
+  "tools": [{ "name": "inbox", "permission": "allow" }, { "name": "send", "permission": "ask" }],
   "pages": [{ "id": "main", "title": "Mail", "url": "https://mail.example/berth" }],
   "hooks": { "url": "https://mail.example/berth/events", "secret": "whsec_...", "events": ["message.*"] }
 }
@@ -107,7 +132,9 @@ The `magpie` section is magpie's own. The optional `berth` section adds what mag
 
 `auth.type` is `none`, `bearer` or `header` (with `credential` naming one of `credentials`, and `header` its header), or `oauth2`. With `oauth2`, berth discovers the authorization server from the server's RFC 9728 metadata (or `oauth.issuer`), registers itself dynamically unless `oauth.client_id` is given, and signs in with PKCE (S256) and a resource indicator. Its authorization, token and registration endpoints must be https (http only on loopback), and metadata naming another issuer is refused. Tokens are sealed at rest and refreshed a minute before they expire, one renewal per install at a time: concurrent calls share one, and replicas take turns on the sign-in's row lock and renew from the latest refresh token, so a rotated one is never spent twice. The server's `tools/list` is the list of tools, cached for five minutes. When the manifest lists tools, they pin the reviewed set: the server cannot add one, and each entry may set its `permission` and `readOnly`. The hook secret is sealed apart from the manifest.
 
-**Registries** are magpie's `registry.json`: `{"version": 1, "plugins": [{"package", "name", "icon", "kind", "summary", ...}]}`. berth takes kinds `tools` and `page`, and skips model providers and themes. A hosted entry is resolved from the entry's own `tarball` and `integrity`, else the source's dist index (`dist_url`), else the npm registry's `dist-tags.latest` (`npm_url`). Every tarball must match its sha512 integrity. Versions from a source added with `trusted` are approved at once. Others wait for `ReviewVersion`. Sources sync every `market.sync_every`.
+Starting a new OAuth sign-in for an install supersedes its previous browser flow. A change to the install revision invalidates an unfinished sign-in. A resource change requires new consent. Resource links and embedded resources returned by a remote MCP server are preserved as JSON text.
+
+**Registries** are magpie's `registry.json`: `{"version": 1, "plugins": [{"package", "name", "icon", "kind", "summary", ...}]}`. berth takes kinds `tools`, `page` and `events`, and skips model providers and themes. A hosted entry is resolved from the entry's own `tarball` and `integrity`, else the source's dist index (`dist_url`), else the npm registry's `dist-tags.latest` (`npm_url`). Every tarball must match its sha512 integrity. Versions from a source added with `trusted` are approved at once. Others wait for `ReviewVersion`. Sources sync every `market.sync_every`. A sync rechecks the source and its trust setting before publishing. Conflict losers may leave unreferenced objects in storage. Retain any object referenced by a version or an in-progress import.
 
 ## Magpie compatibility
 
@@ -119,7 +146,7 @@ What differs, on purpose:
 - `input.client`, the OpenCode client, is a stub: there is no OpenCode server.
 - `fetch` reaches only the hosts the manifest's `network` lists. In a process cell this is a guard, not a boundary; see [Security](#security).
 - Packages with `dependencies` are accepted only if they bundle them. berth runs no `npm install`.
-- Event hooks other than `tool` are ignored.
+- App events use the `event` hook and explicit subscriptions under `berth.events`. Other host hooks are ignored.
 
 magpie-community's `packages/calc` runs unchanged; the end-to-end tests import it from [testdata/calc](testdata/calc). Pages written for magpie load `_magpie/bridge.js` and use `window.magpie`. berth serves the same script there, with the same API.
 
@@ -136,11 +163,27 @@ The caller is authenticated by a ward access token (or a gateway's signed identi
 
 ## Permissions and approvals
 
+Suppose you install the Mail example as `mail`. Your work assistant can read the inbox, but needs your approval to send a message. Your personal agent sees neither tool.
+
+<p align="center"><a href="https://images.luminyra.dev/luminyra/github/berth/demo-v6.webp"><img src="https://images.luminyra.dev/luminyra/github/berth/demo-v6.webp" alt="Only the work assistant can use Mail. It can read the inbox directly. Approval runs the send tool once. Denial sends nothing." width="840"></a></p>
+
+To keep other agents from seeing the tools during setup, install with `"disabled": true`. After sign-in, send this body to `PATCH /v1/installs/{install_id}` with your work assistant's machine ID. The new install inherits the tool permissions from the manifest, subject to app policy.
+
+```json
+{
+  "enabled": true,
+  "agentsDefault": false,
+  "agents": { "machine_0190a1b2-0000-7000-8000-0000000000a1": true }
+}
+```
+
 Each call's permission is decided as follows: the app's override (`SetAppPlugin.tool_permissions`) if it denies or asks; else the user's install setting; else the app's; else the manifest's tool rule or `default_permission`; else the app's `default_permission`; else `ask`. A user may tighten but not loosen an app's `ask`.
 
 - `allow` runs the call.
 - `deny` fails it as a tool error the model reads.
 - `ask` stores the call as an approval and answers the model that it waits, as ticket *id*, and asks it not to repeat the call. The app's backend receives `approval.requested`. The owner decides with `DecideApproval`, or the backend with `DecideAppApproval`. An organization's installs are decided by its owners and admins. Approving runs the call at once, as the agent, and stores the result, even when the decider gives up or its deadline passes first. A run still `running` ten minutes after its approval, such as one a stopped replica left, fails, and the backend hears `approval.decided`. The agent calling again with the same arguments within `approvals.reuse` gets that result without a second run. Undecided approvals expire after `approvals.ttl`. The same call arriving twice at once opens one approval.
+
+Approval reuse is scoped to the app, install revision, caller, endpoint and canonical call. An approved run stays linked to its ticket even after the original waiting deadline. Execution rechecks current permissions and the original install. If a newer revision or another install now provides the tool, request a new approval.
 
 ## The page bridge
 
@@ -188,9 +231,24 @@ A remote plugin's page is its own `url`. berth hands it the same token, and the 
 
 berth sends **notices** to an app's backend at `apps[].webhook.url`, as [Standard Webhooks](https://www.standardwebhooks.com) signed with `apps[].webhook.secrets`, when `apps[].webhook.enabled` is true; a webhook not enabled gets nothing and its URL and secrets are not checked. Notices are enqueued in the transaction of the change: `install.created`, `install.changed`, `install.removed`, `approval.requested` and `approval.decided`. The body is `{"type", "data"}`. The types are in the dependency-free module [`github.com/luminyra/berth/event`](event), and [`sdk`](sdk) has a handler that verifies and decodes them.
 
-The backend publishes **app events** with `AdminService.PublishEvent` (`type`, `user_ids`, `organization_id`, `data_json`). berth queues one webhook per enabled install of those users or that organization whose remote plugin's `hooks.events` take the type (exactly, or by a prefix ending in `*`), signed with the plugin's hook secret. The body is `event.AppEvent`.
+The backend publishes **app events** with `AdminService.PublishEvent` (`type`, `user_ids`, `organization_id`, `data_json`). Each enabled install for a selected owner can subscribe to an exact event name or a prefix such as `message.*`. Remote plugins use `hooks.events` and receive signed webhooks. Hosted plugins use `berth.events` and receive the same `event.AppEvent` body in their isolated cell.
 
-Deferred: events for hosted plugins (they would need a running cell per event), delivery over NATS, and usage metering.
+Add the subscriptions to the package's `berth` object and return an asynchronous `event` hook from the server entry point. Import validates the hook. Packages with no subscriptions receive nothing.
+
+```json
+{ "berth": { "events": ["message.*", "invoice.paid"] } }
+```
+
+```js
+export const Inbox = async () => ({
+  async event({ event, abort }) {
+    abort.throwIfAborted()
+    console.info(event.type, event.id)
+  },
+})
+```
+
+Hail delivers events in order per install. Throwing retries delivery with the same `event.id`. Use that ID to deduplicate side effects in durable storage. A retry can run in another process. Before delivery, both remote and hosted plugins must still have an enabled install, app permission, an approved version and a matching subscription. Hosted delivery also rechecks the event recipients. Disabling or removing an install stops pending deliveries. See the [signals example](testdata/signals).
 
 ## API
 
@@ -209,7 +267,24 @@ Three services, over gRPC and HTTP/JSON ([api/proto](api/proto)). HTTP errors ar
 | ListApprovals, DecideApproval | `GET /v1/approvals`, `POST /v1/approvals/{approval_id}:decide` |
 | OpenPage | `POST /v1/installs/{install_id}/pages/{page_id}:open` |
 
+For a reviewed installation, require `checksExpectedVersion: true` in the `GetPlugin` response and send its `version.version` as `expectedVersion` to `InstallPlugin`. If the offer has changed, review the new version before retrying the 409 response. Omitting the field accepts the current offer.
+
 **BridgeService**, for pages (bridge token): `GET`/`PUT /v1/bridge/options` and `POST /v1/bridge/tools/{tool}:call`.
+
+**Machine receipts**. An authenticated Ward machine can read `GET /v1/machine/approvals/{ticket}` for its own aggregate MCP call. It returns the qualified tool name, state and terminal execution result. Polling does not execute the tool. The service verifies the app, machine and owner and rechecks current access before returning a result. The same machine can withdraw a pending call with an empty `POST /v1/machine/approvals/{ticket}:cancel`. Cancellation is idempotent and returns `cancelled`. A later decision cannot execute the withdrawn call. If execution or another decision won the race, the request returns 409 and cannot undo the outcome. Both routes are private to the machine and unavailable through the browser proxy.
+
+**Deck console**. Configure Deck's `BERTH_SERVER` with the Berth HTTP upstream and `BERTH_APP` with the matching Ward client. Open `#/berth`. Users manage installs and approvals with their own Ward sessions. Fleet can use that same Berth session to edit per-machine switches.
+
+To delegate management, add either or both settings inside the corresponding existing `[[apps]]` block in Berth. Both are disabled by default.
+
+```toml
+console_admin_role = "berth_admin"
+console_operator_role = "berth_operator"
+```
+
+Grant these as Ward **app roles**. An admin manages policies, approvals and audit for that app. An operator manages the global marketplace, including trusted sources and package review. Enable the latter only for an audience whose role assignments you trust across the platform. Organization roles and machine credentials cannot grant console access.
+
+`GET /v1/console/me` reports the verified user, app, organization and capabilities. Interactive management requests use the corresponding AdminService paths under `/v1/console/`, excluding event publication. The server records the signed-in user's ID on app approval decisions. Keep service keys on the backend. OAuth return URLs must allow the Deck origin and path used for sign-in.
 
 **AdminService**: the market, for operator keys (`berth admin-key -operator`): `AddSource`, `ListSources`, `RemoveSource`, `SyncSource`, `ImportPackage`, `AddRemotePlugin`, `ListVersions`, `ReviewVersion` and `ListCatalog`. The app, for its admin keys: `SetAppPlugin`, `ListAppPlugins`, `ListAppApprovals`, `DecideAppApproval`, `PublishEvent` and `ListAudit`.
 
@@ -235,10 +310,11 @@ OAuth callbacks arrive at `GET /oauth/callback`. Pages are served at `GET /v/{pl
 - **Secrets.** Credentials, OAuth tokens and hook secrets are sealed with [seal/safe](https://github.com/luminyra/seal) under `secrets.keyring`, bound to the install and name. They are opened only to make a call. API responses list credential names, never values. Admin and operator keys are kept as hashes.
 - **Outbound requests.** Every request berth makes for plugins (registries, tarballs, remote servers, sign-ins, webhooks) goes through a [trans](https://github.com/luminyra/trans) guard that refuses loopback, private and link-local addresses, unless `network.allow` lists the prefix. Webhooks and calls to remote servers follow no redirects, which would carry a signed payload or a credential header elsewhere.
 - **Hosted cells.** Each install runs in a cell of its own, keyed by the install and a stamp of its version, integrity, revision and credentials, so a change starts a fresh cell. A cell is never shared between tenants: an install is one user's or one organization's. This trades start-up time and memory for isolation. A per-tenant cell would mix plugins of different authors in one process, and a per-plugin cell would mix tenants' credentials. Idle cells are reaped after `hosted.idle`, and at most `hosted.max_cells` run. A replaced, reaped or evicted cell closes once the calls using it end.
-  - `runtime = "isle"`: each cell is an [isle](https://github.com/luminyra/isle) sandbox (OpenSandbox) running `deploy/host.Dockerfile`'s image, Bun and the host alone. berth requires the provider to restrict the network (`hosted.isle.network = "restricted"`) and refuses to start a cell otherwise. Each call runs `bun host.mjs job <cell_url>/jobs/<ticket> <ticket>`. The host fetches its package, credentials and arguments from berth's cell API with a one-time ticket valid for two minutes, so no secret is in the image, the sandbox's labels or the command line. Sandboxes carry the label `isle-owner=berth`, so other applications, such as atoll, can share the server; clean up by that label. The ticket in the path is the only credential. The cell API must be reachable from sandboxes and not from clients. It is served on the internal listener, beside `/metrics` and the probes, unless `hosted.isle.cell_addr` gives it a listener of its own, which keeps the metrics out of the sandboxes' reach.
+  - With `runtime = "isle"`, [isle](https://github.com/luminyra/isle) creates an OpenSandbox instance for each install. Build the host image from [deploy/host.Dockerfile](deploy/host.Dockerfile) before upgrading. The default `network = "restricted"` requires a `dns+nft` sidecar. It allows the manifest's network names and blocks internal addresses. Before each upload, berth checks the live policy, including on a recovered instance. A failed check stops the cell. The host unlinks the one-use job in `/dev/shm` before loading the plugin. No credentials appear in the command line and the sandbox needs no route back to berth.
+  - Existing installations with externally enforced isolation and `network = "-"` keep HTTP ticket delivery. Keep the cell API private. Set `cell_url` to the sandbox-facing URL and use `cell_addr` for a separate listener to keep probes and metrics out of reach. The ticket expires after two minutes. PostgreSQL stores the ticket digest and sealed job parts in an unlogged table. Any replica can serve the description and then the archive, each exactly once.
   - `runtime = "process"`: a local Bun process per install, with a stripped environment (only its credentials, `HOME`, `TMPDIR` and `PATH`) and its own working directory. It is **not a sandbox**: it shares the host's file system, network and kernel. Use it for development and for plugins the operator trusts.
   - The host's `fetch` allowlist is a guard against mistakes, not a security boundary. Egress is enforced by the sandbox's network policy.
-- **Pages** come from their own origin, and each version's directory sits under a CSP of `sandbox allow-scripts allow-forms allow-popups` (an opaque origin with no cookies or storage shared with berth), `default-src 'none'`, scripts and styles from the version's directory only, `connect-src` limited to `<api>/v1/bridge/`, and `frame-ancestors` limited to the apps' `frame_ancestors`. A bridge token is an HS256 JWT of scope `berth.bridge`, valid for `pages.token_ttl`, naming one install, page and user. It reaches only the bridge routes.
+- **Pages** come from their own origin, and each version's directory sits under a CSP of `sandbox allow-scripts allow-forms allow-popups` (an opaque origin with no cookies or storage shared with berth), `default-src 'none'`, scripts and styles from the version's directory only, `connect-src` limited to `<api>/v1/bridge/`, and `frame-ancestors` limited to the apps' `frame_ancestors`. A bridge token is an HS256 JWT of scope `berth.bridge`, valid for `pages.token_ttl`, naming one install, plugin version, page and user. Reopen the page after an upgrade. It reaches only the bridge routes.
 - **Agents** act for their owner and no further: they cannot install, change installs, decide approvals or open pages.
 - **Webhooks** are signed. A remote plugin's hook secret must be a `whsec_` secret of at least 24 bytes.
 
@@ -250,21 +326,21 @@ berth reads a TOML file (`-config` or `BERTH_CONFIG`), then `BERTH_` variables. 
 |---|---|
 | `[[apps]]` | `id`, `plugins` (`open`/`closed`), `default_permission`, `return_urls`, `frame_ancestors`, `admin_keys`, `webhook`, `secret_key` |
 | `operators` | operator key records |
+| `[[oauth_clients]]` | operator-owned clients bound to an app, plugin, issuer, token URL, resource URL and scopes. See [Google and Entra configuration](deploy/acceptance.md#google-and-microsoft-entra). |
 | `[auth]` | ward's `issuer`, `jwks_url`, `gateway_secrets` |
 | `[ward]` | ward's gRPC `address`, to find machines' owners |
 | `[http]`, `[grpc]`, `[internal]`, `[pages]` | listeners and public URLs; the pages' origin must differ from the API's |
 | `[secrets]` | `keyring` and `bridge_key` |
 | `[storage]` | `bucket` (silo) or `dir` |
-| `[hosted]` | `runtime` (`off`, `process`, `isle`), `max_cells`, `idle`, `[hosted.isle]` (with `cell_url` and the optional `cell_addr`) |
+| `[hosted]` | `runtime` (`off`, `process`, `isle`), `max_cells`, `idle`, `[hosted.isle]` (`origin`, `api_key`, `image`, `network`) |
 | `[network]` | `allow`: private prefixes berth may reach |
 | `[limits]`, `[approvals]`, `[market]` | rates, approval lifetimes, sync interval and package size |
 
 ## Limitations
 
-- Isle cells are tested against a local stand-in for isle's provider. They have not run on OpenSandbox, and egress restriction depends on a provider that reports `restricted` networking, which isle's OpenSandbox adapter does not: until it does, `isle` cells start only with `network = "-"` and a network restricted another way.
-- Hosted plugins receive no app events, and their pages run no server-side code of their own beyond their tools.
-- Rate limits and hosted cells are per replica.
-- The OAuth sign-in is tested against a stand-in authorization server, not real providers.
+- Restricted OpenSandbox cells need enough space in `/dev/shm` for the job header and compressed package of each concurrent call.
+- Hosted pages run no server-side code of their own beyond plugin tools.
+- Google and Entra have request contract tests and optional public discovery checks. A live sign-in requires a registered client and consent from a test account.
 
 ## Development
 
@@ -274,6 +350,8 @@ make integration  # integration and end-to-end tests on a disposable PostgreSQL;
 make check        # formatting, vet, tests and coverage
 make generate     # regenerate api/gen from api/proto (needs buf)
 ```
+
+Run [the local provider checks](deploy/acceptance.md) separately to test OAuth with Dex and Keycloak, provider discovery, and tools and events with PostgreSQL and OpenSandbox.
 
 The end-to-end tests ([test/e2e](test/e2e)) run berth in process with a fake ward. They import magpie-community's calc as a hosted plugin (local Bun processes) and a dock MCP server as a remote one. A ward machine calls both through `/mcp` and `/mcp/plugins/demo`, and an approval is driven to completion. They also cover a page and its bridge, a registry sync with a forged tarball, app events to a plugin's hook, and an OAuth 2.1 sign-in.
 
