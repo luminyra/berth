@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/url"
 	"path"
 	"slices"
@@ -188,7 +189,8 @@ func (m *Manifest) NeedsSignIn() bool {
 	return m.Server != nil && m.Server.Auth.Type == AuthOAuth
 }
 
-// Kind is what the version gives: "tools", "page" or "tools,page".
+// Kind keeps the original tool and page categories for existing clients.
+// Event subscriptions are listed separately on the version.
 func (m *Manifest) Kind() string {
 	var kinds []string
 	if len(m.Tools) > 0 || m.Runtime == Remote {
@@ -196,6 +198,9 @@ func (m *Manifest) Kind() string {
 	}
 	if len(m.Pages) > 0 {
 		kinds = append(kinds, "page")
+	}
+	if len(kinds) == 0 && len(m.Events) > 0 {
+		return "events"
 	}
 	return strings.Join(kinds, ",")
 }
@@ -374,17 +379,21 @@ type remoteManifest struct {
 
 // ParseRemote reads a remote plugin's manifest. It returns the hooks'
 // signing secret apart, for berth to seal; the manifest keeps none.
-func ParseRemote(raw []byte, listing Listing) (m *Manifest, hookSecret string, err error) {
+// An explicit id or version takes precedence over the manifest's.
+func ParseRemote(raw []byte, listing Listing, id, version string) (m *Manifest, hookSecret string, err error) {
 	var r remoteManifest
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&r); err != nil {
 		return nil, "", BadManifest(err.Error())
 	}
+	if err := dec.Decode(new(json.RawMessage)); err != io.EOF {
+		return nil, "", BadManifest("unexpected data after the manifest")
+	}
 	m = &Manifest{
-		Runtime: Remote, ID: cmpOr(r.ID, listing.ID), Name: cmpOr(r.Name, listing.Name),
+		Runtime: Remote, ID: cmpOr(id, cmpOr(r.ID, listing.ID)), Name: cmpOr(r.Name, listing.Name),
 		Summary: cmpOr(r.Summary, listing.Summary), Summaries: r.Summaries, Icon: cmpOr(r.Icon, listing.Icon),
-		Version: r.Version, Credentials: r.Credentials, DefaultPermission: r.DefaultPermission,
+		Version: cmpOr(version, r.Version), Credentials: r.Credentials, DefaultPermission: r.DefaultPermission,
 		Pages: r.Pages, Permissions: r.Permissions, Options: r.Options,
 		Server: &Server{URL: r.URL, Auth: Auth{Type: AuthNone}},
 	}
@@ -578,9 +587,10 @@ func validHeader(h string) bool {
 		return false
 	}
 	for _, r := range h {
-		if !(r == '-' || r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z') {
-			return false
+		if r == '-' || r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' {
+			continue
 		}
+		return false
 	}
 	return true
 }

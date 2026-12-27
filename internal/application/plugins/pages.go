@@ -207,7 +207,7 @@ func (s *Service) PageFileOf(ctx context.Context, pluginID, version, name string
 	if !v.Installable() {
 		return "", plugin.ErrNotFound
 	}
-	key, ok := PageFile(v.Manifest, name)
+	key, ok := PageFile(v, name)
 	if !ok {
 		return "", plugin.ErrNotFound
 	}

@@ -2,6 +2,7 @@ package plugins
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -132,7 +133,7 @@ func (s *Service) Sync(ctx context.Context, id string) (SyncResult, error) {
 	if runErr != nil {
 		src.SyncError = runErr.Error()
 	}
-	if err := s.o.Store.SaveSource(ctx, &src); err != nil {
+	if err := s.o.Store.FinishSync(ctx, src); err != nil {
 		return res, err
 	}
 	res.Source = src
@@ -177,7 +178,7 @@ func (s *Service) syncEntry(ctx context.Context, src plugin.Source, e registryEn
 	case len(e.Providers) > 0:
 		return "", "model providers are not plugins berth serves"
 	case e.Runtime == string(plugin.Remote):
-		v, err := s.addRemote(ctx, e.ID, e.Version, e.Manifest, e.listing(), src.ID, src.Trusted)
+		v, err := s.addRemote(ctx, e.ID, e.Version, e.Manifest, e.listing(), src, src.Trusted)
 		if errors.Is(err, plugin.ErrConflict) {
 			return "", ""
 		}
@@ -185,7 +186,7 @@ func (s *Service) syncEntry(ctx context.Context, src plugin.Source, e registryEn
 			return "", err.Error()
 		}
 		return v.PluginID + "@" + v.Version, ""
-	case e.Kind != "" && e.Kind != "tools" && e.Kind != "page":
+	case e.Kind != "" && e.Kind != "tools" && e.Kind != "page" && e.Kind != "events":
 		return "", "kind " + e.Kind + " is not supported"
 	case e.Package == "":
 		return "", "names no package"
@@ -203,7 +204,7 @@ func (s *Service) syncEntry(ctx context.Context, src plugin.Source, e registryEn
 	if err != nil {
 		return "", "tarball: " + err.Error()
 	}
-	v, err := s.ingest(ctx, data, integrity, listing, src.ID, src.Trusted)
+	v, err := s.ingest(ctx, data, integrity, listing, src, src.Trusted)
 	if errors.Is(err, plugin.ErrConflict) {
 		return "", ""
 	}
@@ -275,13 +276,14 @@ func (s *Service) Import(ctx context.Context, id string, tarball []byte, integri
 	if integrity == "" {
 		integrity = plugin.Integrity(tarball)
 	}
-	return s.ingest(ctx, tarball, integrity, plugin.Listing{ID: id}, "", approve)
+	return s.ingest(ctx, tarball, integrity, plugin.Listing{ID: id}, plugin.Source{}, approve)
 }
 
 // ingest checks a package against its integrity, reads its manifest,
 // lists its tools, keeps its files and stores the version.
-func (s *Service) ingest(ctx context.Context, tgz []byte, integrity string, listing plugin.Listing, sourceID string, approve bool) (plugin.Version, error) {
-	if err := plugin.CheckIntegrity(tgz, integrity); err != nil {
+func (s *Service) ingest(ctx context.Context, tgz []byte, integrity string, listing plugin.Listing, src plugin.Source, approve bool) (plugin.Version, error) {
+	integrity, err := plugin.VerifiedIntegrity(tgz, integrity)
+	if err != nil {
 		return plugin.Version{}, err
 	}
 	archive, err := plugin.ReadArchive(tgz)
@@ -305,18 +307,30 @@ func (s *Service) ingest(ctx context.Context, tgz []byte, integrity string, list
 		if s.o.Inspector == nil {
 			return plugin.Version{}, errs.Wrap(plugin.ErrUnsupported, "no runtime can load hosted packages")
 		}
-		tools, err := s.o.Inspector.Inspect(ctx, Package{PluginID: m.ID, Version: m.Version, Integrity: integrity, Tarball: tgz})
+		tools, err := s.o.Inspector.Inspect(ctx, Package{
+			PluginID: m.ID, Version: m.Version, Integrity: integrity, Tarball: tgz, RequireEvents: len(m.Events) > 0,
+		})
 		if err != nil {
 			return plugin.Version{}, plugin.BadManifest("the package did not load: " + err.Error())
 		}
 		if err := m.SetTools(tools); err != nil {
 			return plugin.Version{}, err
 		}
+	} else if len(m.Events) > 0 {
+		return plugin.Version{}, plugin.BadManifest("event subscriptions require a server entry")
 	}
-	if len(m.Tools) == 0 && len(m.Pages) == 0 {
-		return plugin.Version{}, plugin.BadManifest("the package gives no tools and no pages")
+	if len(m.Tools) == 0 && len(m.Pages) == 0 && len(m.Events) == 0 {
+		return plugin.Version{}, plugin.BadManifest("the package gives no tools, pages or events")
 	}
-	prefix := packagePrefix(m.ID, m.Version)
+	// Concurrent imports can pass the initial lookup. Address the actual
+	// bytes (one SRI value can admit several digests), then publish the
+	// winning prefix with the version, after every object is ready.
+	v := plugin.Version{
+		PluginID: m.ID, Version: m.Version, Integrity: integrity,
+		PackageDigest: fmt.Sprintf("%x", sha256.Sum256(tgz)),
+		Review:        plugin.Pending, Manifest: m, CreatedAt: s.now(),
+	}
+	prefix := packagePrefix(v)
 	if err := s.o.Blobs.Put(ctx, prefix+"package.tgz", tgz, "application/gzip"); err != nil {
 		return plugin.Version{}, err
 	}
@@ -328,20 +342,24 @@ func (s *Service) ingest(ctx context.Context, tgz []byte, integrity string, list
 			return plugin.Version{}, err
 		}
 	}
-	v := plugin.Version{PluginID: m.ID, Version: m.Version, Integrity: integrity, Review: plugin.Pending, Manifest: m, CreatedAt: s.now()}
 	if approve {
 		v.Review = plugin.Approved
 	}
-	return v, s.store(ctx, v, sourceID)
+	return v, s.store(ctx, v, src)
 }
 
 // store adds the version and updates its plugin's entry.
-func (s *Service) store(ctx context.Context, v plugin.Version, sourceID string) error {
+func (s *Service) store(ctx context.Context, v plugin.Version, src plugin.Source) error {
 	return s.o.Store.Tx(ctx, func(ctx context.Context) error {
+		if src.ID != "" {
+			if err := s.o.Store.LockSource(ctx, src); err != nil {
+				return err
+			}
+		}
 		if err := s.o.Store.AddVersion(ctx, v); err != nil {
 			return err
 		}
-		return s.refresh(ctx, v.PluginID, v.Manifest, sourceID)
+		return s.refresh(ctx, v.PluginID, v.Manifest, src.ID)
 	})
 }
 
@@ -377,27 +395,14 @@ func (s *Service) refresh(ctx context.Context, id string, m *plugin.Manifest, so
 
 // AddRemote adds a version of a remote plugin from its manifest.
 func (s *Service) AddRemote(ctx context.Context, id, version string, manifest json.RawMessage, approve bool) (plugin.Version, error) {
-	return s.addRemote(ctx, id, version, manifest, plugin.Listing{ID: id}, "", approve)
+	return s.addRemote(ctx, id, version, manifest, plugin.Listing{ID: id}, plugin.Source{}, approve)
 }
 
-func (s *Service) addRemote(ctx context.Context, id, version string, raw json.RawMessage, listing plugin.Listing, sourceID string, approve bool) (plugin.Version, error) {
+func (s *Service) addRemote(ctx context.Context, id, version string, raw json.RawMessage, listing plugin.Listing, src plugin.Source, approve bool) (plugin.Version, error) {
 	if len(raw) == 0 {
 		return plugin.Version{}, plugin.BadManifest("a remote plugin needs its manifest")
 	}
-	if version != "" || id != "" {
-		var fields map[string]json.RawMessage
-		if err := json.Unmarshal(raw, &fields); err != nil {
-			return plugin.Version{}, plugin.BadManifest(err.Error())
-		}
-		if version != "" {
-			fields["version"], _ = json.Marshal(version)
-		}
-		if id != "" {
-			fields["id"], _ = json.Marshal(id)
-		}
-		raw, _ = json.Marshal(fields)
-	}
-	m, secret, err := plugin.ParseRemote(raw, listing)
+	m, secret, err := plugin.ParseRemote(raw, listing, id, version)
 	if err != nil {
 		return plugin.Version{}, err
 	}
@@ -414,7 +419,7 @@ func (s *Service) addRemote(ctx context.Context, id, version string, raw json.Ra
 	if approve {
 		v.Review = plugin.Approved
 	}
-	return v, s.store(ctx, v, sourceID)
+	return v, s.store(ctx, v, src)
 }
 
 // Review approves or rejects a version.
@@ -553,16 +558,21 @@ func (s *Service) GetPlugin(ctx context.Context, c Caller, id string) (plugin.Pl
 	return p, v, err
 }
 
-// PackagePrefix is where a version's blobs are kept.
-func packagePrefix(id, version string) string { return "packages/" + id + "/" + version + "/" }
+func packagePrefix(v plugin.Version) string {
+	prefix := "packages/" + v.PluginID + "/" + v.Version + "/"
+	if v.PackageDigest != "" {
+		prefix += v.PackageDigest + "/"
+	}
+	return prefix
+}
 
 // PageFile is the blob key of a file a version's pages serve, or false
 // when the version serves no such file.
-func PageFile(m *plugin.Manifest, name string) (string, bool) {
-	if !plugin.SafePath(name) || !servedFile(m, name) {
+func PageFile(v plugin.Version, name string) (string, bool) {
+	if !plugin.SafePath(name) || !servedFile(v.Manifest, name) {
 		return "", false
 	}
-	return packagePrefix(m.ID, m.Version) + "files/" + name, true
+	return packagePrefix(v) + "files/" + name, true
 }
 
 // servedFile reports whether a file is under a page's directory, or is a

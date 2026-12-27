@@ -38,6 +38,13 @@ func Integrity(b []byte) string {
 // string that names several hashes, as SRI allows, matches when any sha512
 // among them does; other algorithms are not accepted.
 func CheckIntegrity(b []byte, want string) error {
+	_, err := VerifiedIntegrity(b, want)
+	return err
+}
+
+// VerifiedIntegrity returns only the digest of the supplied bytes. An SRI
+// list can describe several archives and cannot identify one host cache.
+func VerifiedIntegrity(b []byte, want string) (string, error) {
 	got := Integrity(b)
 	matched, any := false, false
 	for f := range strings.FieldsSeq(want) {
@@ -50,12 +57,12 @@ func CheckIntegrity(b []byte, want string) error {
 		}
 	}
 	if !any {
-		return BadManifest("the package has no sha512 integrity")
+		return "", BadManifest("the package has no sha512 integrity")
 	}
 	if !matched {
-		return ErrIntegrity
+		return "", ErrIntegrity
 	}
-	return nil
+	return got, nil
 }
 
 // ReadArchive reads a gzipped npm tarball. It keeps regular files only,
@@ -66,7 +73,7 @@ func ReadArchive(tgz []byte) (*Archive, error) {
 	if err != nil {
 		return nil, BadManifest("the package is not a gzipped tarball")
 	}
-	defer gz.Close()
+	defer func() { _ = gz.Close() }()
 	tr := tar.NewReader(io.LimitReader(gz, MaxArchiveBytes+1))
 	a := &Archive{Files: map[string][]byte{}}
 	var total int64

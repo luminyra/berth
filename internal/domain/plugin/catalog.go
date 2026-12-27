@@ -36,10 +36,13 @@ type Version struct {
 	Version  string
 	// Integrity is the tarball's sha512-<base64>, empty for a remote
 	// plugin.
-	Integrity  string
-	Review     Review
-	ReviewNote string
-	Manifest   *Manifest
+	Integrity string
+	// PackageDigest selects immutable package and page blobs. Empty on
+	// remote plugins and hosted versions published before digest storage.
+	PackageDigest string
+	Review        Review
+	ReviewNote    string
+	Manifest      *Manifest
 	// HookSecret is the sealed secret that signs the plugin's hooks.
 	HookSecret string
 	CreatedAt  time.Time

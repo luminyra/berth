@@ -71,6 +71,26 @@ func (s *Store) SaveSource(ctx context.Context, src *plugin.Source) error {
 	return err
 }
 
+// A sync works from a snapshot. Never publish with stale trust or put
+// back a registry that the operator removed while it was being fetched.
+const sameSource = "id = @id AND url = @url AND npm_url = @npm AND dist_url = @dist AND trusted = @trusted"
+
+func sourceArgs(src plugin.Source) cask.Args {
+	return cask.Args{"id": src.ID, "url": src.URL, "npm": src.NPMURL, "dist": src.DistURL, "trusted": src.Trusted}
+}
+
+func (s *Store) LockSource(ctx context.Context, src plugin.Source) error {
+	_, err := s.db.Get[int](ctx, "SELECT 1 FROM sources WHERE "+sameSource+" FOR SHARE", sourceArgs(src))
+	return notFound(err)
+}
+
+func (s *Store) FinishSync(ctx context.Context, src plugin.Source) error {
+	args := sourceArgs(src)
+	args["synced"], args["error"] = src.SyncedAt, src.SyncError
+	res, err := s.db.Exec(ctx, "UPDATE sources SET synced_at = @synced, sync_error = @error WHERE "+sameSource, args)
+	return affected(res, err)
+}
+
 func (s *Store) Source(ctx context.Context, id string) (plugin.Source, error) {
 	po, err := s.db.Get[sourcePO](ctx, "SELECT "+sourceColumns+" FROM sources WHERE id = @id", cask.Args{"id": id})
 	return po.domain(), notFound(err)
@@ -150,21 +170,22 @@ func (s *Store) Plugins(ctx context.Context) ([]plugin.Plugin, error) {
 }
 
 type versionPO struct {
-	PluginID   string                     `db:"plugin_id"`
-	Version    string                     `db:"version"`
-	Integrity  string                     `db:"integrity"`
-	Review     string                     `db:"review"`
-	ReviewNote string                     `db:"review_note"`
-	Manifest   cask.JSON[plugin.Manifest] `db:"manifest"`
-	HookSecret string                     `db:"hook_secret"`
-	CreatedAt  time.Time                  `db:"created_at"`
+	PluginID      string                     `db:"plugin_id"`
+	Version       string                     `db:"version"`
+	Integrity     string                     `db:"integrity"`
+	PackageDigest string                     `db:"package_digest"`
+	Review        string                     `db:"review"`
+	ReviewNote    string                     `db:"review_note"`
+	Manifest      cask.JSON[plugin.Manifest] `db:"manifest"`
+	HookSecret    string                     `db:"hook_secret"`
+	CreatedAt     time.Time                  `db:"created_at"`
 }
 
-const versionColumns = "plugin_id, version, integrity, review, review_note, manifest, hook_secret, created_at"
+const versionColumns = "plugin_id, version, integrity, package_digest, review, review_note, manifest, hook_secret, created_at"
 
 func (po versionPO) domain() plugin.Version {
 	m := po.Manifest.V
-	return plugin.Version{PluginID: po.PluginID, Version: po.Version, Integrity: po.Integrity, Review: plugin.Review(po.Review),
+	return plugin.Version{PluginID: po.PluginID, Version: po.Version, Integrity: po.Integrity, PackageDigest: po.PackageDigest, Review: plugin.Review(po.Review),
 		ReviewNote: po.ReviewNote, Manifest: &m, HookSecret: po.HookSecret, CreatedAt: po.CreatedAt.UTC()}
 }
 
@@ -173,8 +194,8 @@ func (s *Store) AddVersion(ctx context.Context, v plugin.Version) error {
 		cask.Args{"id": v.PluginID, "name": v.Manifest.Name, "runtime": string(v.Manifest.Runtime)}); err != nil {
 		return err
 	}
-	_, err := s.db.Exec(ctx, `INSERT INTO versions (`+versionColumns+`) VALUES (@plugin, @version, @integrity, @review, @note, @manifest, @secret, @created)`,
-		cask.Args{"plugin": v.PluginID, "version": v.Version, "integrity": v.Integrity, "review": string(v.Review), "note": v.ReviewNote,
+	_, err := s.db.Exec(ctx, `INSERT INTO versions (`+versionColumns+`) VALUES (@plugin, @version, @integrity, @digest, @review, @note, @manifest, @secret, @created)`,
+		cask.Args{"plugin": v.PluginID, "version": v.Version, "integrity": v.Integrity, "digest": v.PackageDigest, "review": string(v.Review), "note": v.ReviewNote,
 			"manifest": cask.JSON[plugin.Manifest]{V: *v.Manifest}, "secret": v.HookSecret, "created": v.CreatedAt})
 	if errors.Is(err, cask.ErrConflict) {
 		return plugin.ErrConflict

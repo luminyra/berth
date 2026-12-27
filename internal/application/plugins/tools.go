@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"encoding/json/jsontext"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -216,19 +217,19 @@ func (s *Service) target(ctx context.Context, c Caller, in *plugin.Install, v pl
 
 // Package reads a hosted version's tarball.
 func (s *Service) Package(ctx context.Context, v plugin.Version) (Package, error) {
-	r, _, err := s.o.Blobs.Get(ctx, packagePrefix(v.PluginID, v.Version)+"package.tgz")
+	r, _, err := s.o.Blobs.Get(ctx, packagePrefix(v)+"package.tgz")
 	if err != nil {
 		return Package{}, err
 	}
-	defer r.Close()
 	data, err := io.ReadAll(io.LimitReader(r, s.o.MaxPackage+1))
+	if err := errors.Join(err, r.Close()); err != nil {
+		return Package{}, err
+	}
+	integrity, err := plugin.VerifiedIntegrity(data, v.Integrity)
 	if err != nil {
 		return Package{}, err
 	}
-	if err := plugin.CheckIntegrity(data, v.Integrity); err != nil {
-		return Package{}, err
-	}
-	return Package{PluginID: v.PluginID, Version: v.Version, Integrity: v.Integrity, Tarball: data}, nil
+	return Package{PluginID: v.PluginID, Version: v.Version, Integrity: integrity, Tarball: data}, nil
 }
 
 // permission decides an entry's calls.

@@ -16,6 +16,10 @@ type Store interface {
 	Tx(ctx context.Context, fn func(ctx context.Context) error) error
 
 	SaveSource(ctx context.Context, s *plugin.Source) error
+	// LockSource holds the registry configuration stable while publishing
+	// a version. Both methods reject a missing or changed configuration.
+	LockSource(ctx context.Context, source plugin.Source) error
+	FinishSync(ctx context.Context, source plugin.Source) error
 	Source(ctx context.Context, id string) (plugin.Source, error)
 	Sources(ctx context.Context) ([]plugin.Source, error)
 	DeleteSource(ctx context.Context, id string) error
@@ -129,6 +133,8 @@ type Package struct {
 	PluginID  string
 	Version   string
 	Integrity string
+	// RequireEvents asks inspection to verify a declared event hook.
+	RequireEvents bool
 	// Tarball is the npm tarball.
 	Tarball []byte
 }

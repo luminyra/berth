@@ -25,18 +25,18 @@ func (f files) Blob(_ context.Context, key string) (io.ReadCloser, string, error
 	return io.NopCloser(strings.NewReader(f[key])), "text/html", nil
 }
 
-func serve(h http.Handler, method, path string) *httptest.ResponseRecorder {
+func serve(t *testing.T, h http.Handler, method, path string) *httptest.ResponseRecorder {
 	w := httptest.NewRecorder()
-	h.ServeHTTP(w, httptest.NewRequest(method, path, nil))
+	h.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), method, path, nil))
 	return w
 }
 
 func TestHandler(t *testing.T) {
 	h := Handler{Files: files{"notes/1.0.0/page/index.html": "<p>hi"}, Origin: "https://pages.test", API: "https://berth.test", FrameAncestors: []string{"https://app.test"}}
 
-	w := serve(h, "GET", "/v/notes/1.0.0/page/index.html")
+	w := serve(t, h, "GET", "/v/notes/1.0.0/page/index.html")
 	csp := w.Header().Get("Content-Security-Policy")
-	if w.Code != 200 || w.Body.String() != "<p>hi" || w.Header().Get("Content-Type") != "text/html; charset=utf-8" {
+	if w.Code != http.StatusOK || w.Body.String() != "<p>hi" || w.Header().Get("Content-Type") != "text/html; charset=utf-8" {
 		t.Fatalf("page: %d %q %q", w.Code, w.Header(), w.Body)
 	}
 	for _, want := range []string{
@@ -52,30 +52,30 @@ func TestHandler(t *testing.T) {
 	}
 
 	for _, path := range []string{"/v/notes/1.0.0/_berth/bridge.js", "/v/notes/1.0.0/page/_magpie/bridge.js"} {
-		if w := serve(h, "GET", path); w.Code != 200 || !strings.Contains(w.Body.String(), "window.berth") {
+		if w := serve(t, h, "GET", path); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "window.berth") {
 			t.Errorf("%s: %d", path, w.Code)
 		}
 	}
 	for _, path := range []string{"/v/notes/1.0.0/missing.html", "/v/notes/../x/index.html", "/v/NOTES/1.0.0/a", "/v/notes/1.0.0/", "/other"} {
-		if w := serve(h, "GET", path); w.Code != 404 {
+		if w := serve(t, h, "GET", path); w.Code != http.StatusNotFound {
 			t.Errorf("%s: %d", path, w.Code)
 		}
 	}
-	if w := serve(h, "POST", "/v/notes/1.0.0/page/index.html"); w.Code != 405 {
+	if w := serve(t, h, "POST", "/v/notes/1.0.0/page/index.html"); w.Code != http.StatusMethodNotAllowed {
 		t.Errorf("POST: %d", w.Code)
 	}
 	// Without app origins, no one frames pages: a native webview loads
 	// them on top.
 	h.FrameAncestors = nil
-	if csp := serve(h, "GET", "/v/notes/1.0.0/page/index.html").Header().Get("Content-Security-Policy"); !strings.Contains(csp, "frame-ancestors 'none'") {
+	if csp := serve(t, h, "GET", "/v/notes/1.0.0/page/index.html").Header().Get("Content-Security-Policy"); !strings.Contains(csp, "frame-ancestors 'none'") {
 		t.Errorf("policy %q", csp)
 	}
 }
 
 func TestCORS(t *testing.T) {
-	next := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(204) })
+	next := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
 	h := CORS(next)
-	r := httptest.NewRequest("OPTIONS", "/v1/bridge/options", nil)
+	r := httptest.NewRequestWithContext(t.Context(), "OPTIONS", "/v1/bridge/options", nil)
 	r.Header.Set("Origin", "null")
 	r.Header.Set("Access-Control-Request-Method", "PUT")
 	w := httptest.NewRecorder()
@@ -84,7 +84,7 @@ func TestCORS(t *testing.T) {
 		t.Fatalf("preflight: %d %v", w.Code, w.Header())
 	}
 	// Other routes keep the gateway's own policy.
-	r = httptest.NewRequest("GET", "/v1/installs", nil)
+	r = httptest.NewRequestWithContext(t.Context(), "GET", "/v1/installs", nil)
 	r.Header.Set("Origin", "https://evil.test")
 	w = httptest.NewRecorder()
 	h.ServeHTTP(w, r)

@@ -3,6 +3,7 @@ package plugin
 import (
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 )
@@ -171,30 +172,50 @@ func TestParsePackage(t *testing.T) {
 	}
 }
 
+func TestHostedEventKind(t *testing.T) {
+	m := Manifest{Runtime: Hosted, Events: []string{"message.*"}}
+	if got := m.Kind(); got != "events" {
+		t.Errorf("event-only plugin: %q", got)
+	}
+	m.Tools = []Tool{{Name: "list"}}
+	if got := m.Kind(); got != "tools" {
+		t.Errorf("tool plugin with a subscription: %q", got)
+	}
+}
+
 func TestParseRemote(t *testing.T) {
+	hookSecret := "whsec_" + strings.Repeat("A", 32)
 	raw := `{"id":"weather","name":"Weather","version":"1.0.0","url":"https://mcp.example.com/mcp",
 	  "auth":{"type":"header","header":"X-Api-Key","credential":"key"},
 	  "credentials":[{"name":"key","label":"Key","required":true}],
 	  "tools":[{"name":"forecast","description":"d","inputSchema":{"type":"object"},"permission":"ask"}],
 	  "pages":[{"id":"main","title":"Weather","url":"https://weather.example.com/page"}],
-	  "hooks":{"url":"https://weather.example.com/hooks","secret":"whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw","events":["message.created"]}}`
-	m, secret, err := ParseRemote([]byte(raw), Listing{})
+	  "hooks":{"url":"https://weather.example.com/hooks","secret":"` + hookSecret + `","events":["message.created"]}}`
+	m, secret, err := ParseRemote([]byte(raw), Listing{}, "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if secret != "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw" || m.Hooks.URL == "" || m.Events[0] != "message.created" || m.Tools[0].Permission != Ask || m.NeedsSignIn() || m.Kind() != "tools,page" {
+	if secret != hookSecret || m.Hooks.URL == "" || m.Events[0] != "message.created" || m.Tools[0].Permission != Ask || m.NeedsSignIn() || m.Kind() != "tools,page" {
 		t.Fatalf("%+v", m)
 	}
-	out, _ := json.Marshal(m)
-	if json.Valid(out) && string(out) != "" && containsSecret(out) {
+	out, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if containsSecret(out) {
 		t.Fatal("the manifest keeps the secret")
 	}
-	o, _, err := ParseRemote([]byte(`{"id":"gh","version":"1","url":"http://127.0.0.1:1/mcp","auth":{"type":"oauth2"}}`), Listing{Name: "GitHub"})
+	explicit, _, err := ParseRemote([]byte(raw), Listing{ID: "listed"}, "override", "2.0.0")
+	if err != nil || explicit.ID != "override" || explicit.Version != "2.0.0" {
+		t.Fatalf("explicit id and version: %+v, %v", explicit, err)
+	}
+	o, _, err := ParseRemote([]byte(`{"id":"gh","version":"1","url":"http://127.0.0.1:1/mcp","auth":{"type":"oauth2"}}`), Listing{Name: "GitHub"}, "", "")
 	if err != nil || !o.NeedsSignIn() || o.Name != "GitHub" || o.Server.Auth.OAuth == nil {
 		t.Fatalf("%+v %v", o, err)
 	}
 	for name, raw := range map[string]string{
 		"unknown":      `{"id":"a","version":"1","url":"https://x/mcp","nope":1}`,
+		"trailing":     `{"id":"a","version":"1","url":"https://x/mcp"} {}`,
 		"no url":       `{"id":"a","version":"1"}`,
 		"ftp":          `{"id":"a","version":"1","url":"ftp://x"}`,
 		"auth type":    `{"id":"a","version":"1","url":"https://x","auth":{"type":"magic"}}`,
@@ -208,7 +229,7 @@ func TestParseRemote(t *testing.T) {
 		"page both":    `{"id":"a","version":"1","url":"https://x","pages":[{"id":"p","title":"P","url":"https://x","file":"a.html"}]}`,
 		"page none":    `{"id":"a","version":"1","url":"https://x","pages":[{"id":"p","title":"P"}]}`,
 	} {
-		if _, _, err := ParseRemote([]byte(raw), Listing{}); !errors.Is(err, ErrManifest) {
+		if _, _, err := ParseRemote([]byte(raw), Listing{}, "", ""); !errors.Is(err, ErrManifest) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
