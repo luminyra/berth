@@ -41,7 +41,6 @@ import (
 	"github.com/luminyra/obs/otelcask"
 	"github.com/luminyra/obs/oteltrans"
 	"github.com/luminyra/obs/telemetry"
-	"github.com/luminyra/resil"
 	"github.com/luminyra/seal"
 	"github.com/luminyra/seal/safe"
 	"github.com/luminyra/silo"
@@ -164,7 +163,7 @@ func assemble(ctx context.Context, cfg Config, o Options, base *slog.Logger, onC
 	}
 	auditLog := &audit.Wake{R: recorder}
 
-	limiter, err := resil.NewKeyedLimiter(resil.LimiterConfig{Rate: cfg.Limits.PerMinute, Per: time.Minute, Burst: cfg.Limits.Burst}, 100_000)
+	limiter, err := limits.New(db, cfg.Limits.PerMinute, cfg.Limits.Burst)
 	if err != nil {
 		return nil, srv.UsageError(fmt.Errorf("limits: %w", err))
 	}
@@ -207,7 +206,7 @@ func assemble(ctx context.Context, cfg Config, o Options, base *slog.Logger, onC
 		Runtime: router, Inspector: inspector, OAuth: oauth.Client{HTTP: outbound, Name: "berth"},
 		Notifier: webhooks.Queue{Q: queue}, Hooks: webhooks.Queue{Q: queue}, Audit: auditLog, IDs: ids.V7{},
 		Pages: secrets.Pages{Signer: signer, Audience: public, TTL: cfg.Pages.TokenTTL}, PagesURL: pagesURL, BridgeURL: public + "/v1/bridge",
-		Limits: limits.Keyed{L: limiter}, Apps: policies, CallbackURL: public + "/oauth/callback",
+		Limits: limiter, Apps: policies, CallbackURL: public + "/oauth/callback",
 		ApprovalTTL: cfg.Approvals.TTL, ApprovalReuse: cfg.Approvals.Reuse, MaxPackage: cfg.Market.MaxPackage,
 		Version: o.Version, MCPHosts: cfg.HTTP.MCPHosts, Logger: logger,
 	})
@@ -326,13 +325,17 @@ func assemble(ctx context.Context, cfg Config, o Options, base *slog.Logger, onC
 	jobs := &tick.Scheduler{}
 	jobs.Add(
 		tick.Job{Name: "sync", Schedule: tick.Every(cfg.Market.SyncEvery), Timeout: 10 * time.Minute, Run: service.SyncAll},
+		tick.Job{Name: "call-limits", Schedule: tick.Every(time.Minute), Timeout: time.Minute, Run: limiter.Prune},
 		tick.Job{Name: "approvals", Schedule: tick.Every(time.Minute), Timeout: time.Minute, Run: func(ctx context.Context) error {
 			_, err := service.ExpireApprovals(ctx)
 			return err
 		}},
 	)
+	if tickets != nil {
+		jobs.Add(tick.Job{Name: "cell-tickets", Schedule: tick.Every(time.Minute), Run: tickets.Prune})
+	}
 	if pool != nil {
-		jobs.Add(tick.Job{Name: "cells", Schedule: tick.Every(time.Minute), Run: func(ctx context.Context) error { pool.Reap(ctx); return nil }})
+		jobs.Add(tick.Job{Name: "cells", Schedule: tick.Every(time.Minute), Run: pool.Sweep})
 	}
 
 	app.Add(

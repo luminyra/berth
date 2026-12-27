@@ -249,8 +249,10 @@ func (s *Service) permission(c Caller, e entry) plugin.Permission {
 
 // run calls an entry's tool.
 func (s *Service) run(ctx context.Context, c Caller, e entry, args json.RawMessage) (*dock.Result, error) {
-	if s.o.Limits != nil && !s.o.Limits.Allow(ctx, c.App+"/"+c.Actor()) {
-		return nil, plugin.ErrRateLimited
+	if s.o.Limits != nil {
+		if err := s.o.Limits.Allow(ctx, c.App, c.Actor()); err != nil {
+			return nil, err
+		}
 	}
 	t, err := s.target(ctx, c, e.install, e.version)
 	if err != nil {

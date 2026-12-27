@@ -245,9 +245,10 @@ type AuditEvent struct {
 	Attrs      map[string]any
 }
 
-// Limiter bounds the calls of a key.
+// Limiter takes a token for a caller in an app. It returns
+// plugin.ErrRateLimited if none is available, or an error on failure.
 type Limiter interface {
-	Allow(ctx context.Context, key string) bool
+	Allow(ctx context.Context, app, caller string) error
 }
 
 // IDs makes IDs.
