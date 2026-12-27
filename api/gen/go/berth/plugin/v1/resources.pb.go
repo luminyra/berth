@@ -254,6 +254,8 @@ const (
 	ApprovalState_APPROVAL_STATE_EXPIRED ApprovalState = 4
 	// Approved, and the run failed.
 	ApprovalState_APPROVAL_STATE_FAILED ApprovalState = 5
+	// The requesting machine withdrew the call before approval.
+	ApprovalState_APPROVAL_STATE_CANCELLED ApprovalState = 6
 )
 
 // Enum value maps for ApprovalState.
@@ -265,6 +267,7 @@ var (
 		3: "APPROVAL_STATE_DONE",
 		4: "APPROVAL_STATE_EXPIRED",
 		5: "APPROVAL_STATE_FAILED",
+		6: "APPROVAL_STATE_CANCELLED",
 	}
 	ApprovalState_value = map[string]int32{
 		"APPROVAL_STATE_UNSPECIFIED": 0,
@@ -273,6 +276,7 @@ var (
 		"APPROVAL_STATE_DONE":        3,
 		"APPROVAL_STATE_EXPIRED":     4,
 		"APPROVAL_STATE_FAILED":      5,
+		"APPROVAL_STATE_CANCELLED":   6,
 	}
 )
 
@@ -368,7 +372,7 @@ type Plugin struct {
 	Package string  `protobuf:"bytes,2,opt,name=package,proto3" json:"package,omitempty"`
 	Name    string  `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
 	Runtime Runtime `protobuf:"varint,4,opt,name=runtime,proto3,enum=berth.plugin.v1.Runtime" json:"runtime,omitempty"`
-	// What the plugin gives: "tools", "page" or both, as "tools,page".
+	// "tools", "page", "tools,page" or "events" for an event-only plugin.
 	Kind string `protobuf:"bytes,5,opt,name=kind,proto3" json:"kind,omitempty"`
 	// A one-line summary, in English, and by language tag.
 	Summary   string            `protobuf:"bytes,6,opt,name=summary,proto3" json:"summary,omitempty"`
@@ -1585,14 +1589,15 @@ const file_berth_plugin_v1_resources_proto_rawDesc = "" +
 	"\x11SCOPE_UNSPECIFIED\x10\x00\x12\x0e\n" +
 	"\n" +
 	"SCOPE_USER\x10\x01\x12\r\n" +
-	"\tSCOPE_ORG\x10\x02*\xb6\x01\n" +
+	"\tSCOPE_ORG\x10\x02*\xd4\x01\n" +
 	"\rApprovalState\x12\x1e\n" +
 	"\x1aAPPROVAL_STATE_UNSPECIFIED\x10\x00\x12\x1a\n" +
 	"\x16APPROVAL_STATE_PENDING\x10\x01\x12\x19\n" +
 	"\x15APPROVAL_STATE_DENIED\x10\x02\x12\x17\n" +
 	"\x13APPROVAL_STATE_DONE\x10\x03\x12\x1a\n" +
 	"\x16APPROVAL_STATE_EXPIRED\x10\x04\x12\x19\n" +
-	"\x15APPROVAL_STATE_FAILED\x10\x05*o\n" +
+	"\x15APPROVAL_STATE_FAILED\x10\x05\x12\x1c\n" +
+	"\x18APPROVAL_STATE_CANCELLED\x10\x06*o\n" +
 	"\tAuthState\x12\x1a\n" +
 	"\x16AUTH_STATE_UNSPECIFIED\x10\x00\x12\x13\n" +
 	"\x0fAUTH_STATE_NONE\x10\x01\x12\x17\n" +

@@ -154,9 +154,12 @@ type GetPluginResponse struct {
 	state  protoimpl.MessageState `protogen:"open.v1"`
 	Plugin *Plugin                `protobuf:"bytes,1,opt,name=plugin,proto3" json:"plugin,omitempty"`
 	// The version installs get.
-	Version       *Version `protobuf:"bytes,2,opt,name=version,proto3" json:"version,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Version *Version `protobuf:"bytes,2,opt,name=version,proto3" json:"version,omitempty"`
+	// Older HTTP gateways discard unknown fields. Check this before relying
+	// on InstallPluginRequest.expected_version.
+	ChecksExpectedVersion bool `protobuf:"varint,3,opt,name=checks_expected_version,json=checksExpectedVersion,proto3" json:"checks_expected_version,omitempty"`
+	unknownFields         protoimpl.UnknownFields
+	sizeCache             protoimpl.SizeCache
 }
 
 func (x *GetPluginResponse) Reset() {
@@ -201,6 +204,13 @@ func (x *GetPluginResponse) GetVersion() *Version {
 		return x.Version
 	}
 	return nil
+}
+
+func (x *GetPluginResponse) GetChecksExpectedVersion() bool {
+	if x != nil {
+		return x.ChecksExpectedVersion
+	}
+	return false
 }
 
 type ListInstallsRequest struct {
@@ -301,9 +311,12 @@ type InstallPluginRequest struct {
 	OrganizationId string           `protobuf:"bytes,3,opt,name=organization_id,json=organizationId,proto3" json:"organization_id,omitempty"`
 	Options        *structpb.Struct `protobuf:"bytes,4,opt,name=options,proto3" json:"options,omitempty"`
 	// Starts disabled when true.
-	Disabled      bool `protobuf:"varint,5,opt,name=disabled,proto3" json:"disabled,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Disabled bool `protobuf:"varint,5,opt,name=disabled,proto3" json:"disabled,omitempty"`
+	// Reject the install if the offered version changed since review.
+	// Empty preserves the original behavior of installing the current offer.
+	ExpectedVersion string `protobuf:"bytes,6,opt,name=expected_version,json=expectedVersion,proto3" json:"expected_version,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *InstallPluginRequest) Reset() {
@@ -369,6 +382,13 @@ func (x *InstallPluginRequest) GetDisabled() bool {
 		return x.Disabled
 	}
 	return false
+}
+
+func (x *InstallPluginRequest) GetExpectedVersion() string {
+	if x != nil {
+		return x.ExpectedVersion
+	}
+	return ""
 }
 
 type UpdateInstallRequest struct {
@@ -1347,20 +1367,22 @@ const file_berth_plugin_v1_plugins_proto_rawDesc = "" +
 	"\x13ListPluginsResponse\x121\n" +
 	"\aplugins\x18\x01 \x03(\v2\x17.berth.plugin.v1.PluginR\aplugins\"/\n" +
 	"\x10GetPluginRequest\x12\x1b\n" +
-	"\tplugin_id\x18\x01 \x01(\tR\bpluginId\"x\n" +
+	"\tplugin_id\x18\x01 \x01(\tR\bpluginId\"\xb0\x01\n" +
 	"\x11GetPluginResponse\x12/\n" +
 	"\x06plugin\x18\x01 \x01(\v2\x17.berth.plugin.v1.PluginR\x06plugin\x122\n" +
-	"\aversion\x18\x02 \x01(\v2\x18.berth.plugin.v1.VersionR\aversion\">\n" +
+	"\aversion\x18\x02 \x01(\v2\x18.berth.plugin.v1.VersionR\aversion\x126\n" +
+	"\x17checks_expected_version\x18\x03 \x01(\bR\x15checksExpectedVersion\">\n" +
 	"\x13ListInstallsRequest\x12'\n" +
 	"\x0forganization_id\x18\x01 \x01(\tR\x0eorganizationId\"L\n" +
 	"\x14ListInstallsResponse\x124\n" +
-	"\binstalls\x18\x01 \x03(\v2\x18.berth.plugin.v1.InstallR\binstalls\"\xd9\x01\n" +
+	"\binstalls\x18\x01 \x03(\v2\x18.berth.plugin.v1.InstallR\binstalls\"\x84\x02\n" +
 	"\x14InstallPluginRequest\x12\x1b\n" +
 	"\tplugin_id\x18\x01 \x01(\tR\bpluginId\x12,\n" +
 	"\x05scope\x18\x02 \x01(\x0e2\x16.berth.plugin.v1.ScopeR\x05scope\x12'\n" +
 	"\x0forganization_id\x18\x03 \x01(\tR\x0eorganizationId\x121\n" +
 	"\aoptions\x18\x04 \x01(\v2\x17.google.protobuf.StructR\aoptions\x12\x1a\n" +
-	"\bdisabled\x18\x05 \x01(\bR\bdisabled\"\x8a\x05\n" +
+	"\bdisabled\x18\x05 \x01(\bR\bdisabled\x12)\n" +
+	"\x10expected_version\x18\x06 \x01(\tR\x0fexpectedVersion\"\x8a\x05\n" +
 	"\x14UpdateInstallRequest\x12\x1d\n" +
 	"\n" +
 	"install_id\x18\x01 \x01(\tR\tinstallId\x12\x1d\n" +

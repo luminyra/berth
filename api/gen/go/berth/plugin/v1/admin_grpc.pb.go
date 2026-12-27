@@ -79,12 +79,11 @@ type AdminServiceClient interface {
 	// DecideAppApproval decides an approval on the app backend's authority,
 	// such as after the owner answered a card in the app's own UI.
 	DecideAppApproval(ctx context.Context, in *DecideAppApprovalRequest, opts ...grpc.CallOption) (*Approval, error)
-	// ListAudit pages through the app's audit trail, newest first.
-	// PublishEvent delivers an app event, such as message.created, to the
-	// installs of the users and the organization it names whose plugins
-	// subscribe to its type, as webhooks signed with each plugin's secret.
-	// Hosted plugins take no events yet.
+	// PublishEvent queues an app event for subscribed installs of the named
+	// users and organization. Hosted plugins receive it in their event hook.
+	// Remote plugins receive a signed webhook.
 	PublishEvent(ctx context.Context, in *PublishEventRequest, opts ...grpc.CallOption) (*PublishEventResponse, error)
+	// ListAudit pages through the app's audit trail, newest first.
 	ListAudit(ctx context.Context, in *ListAuditRequest, opts ...grpc.CallOption) (*ListAuditResponse, error)
 }
 
@@ -288,12 +287,11 @@ type AdminServiceServer interface {
 	// DecideAppApproval decides an approval on the app backend's authority,
 	// such as after the owner answered a card in the app's own UI.
 	DecideAppApproval(context.Context, *DecideAppApprovalRequest) (*Approval, error)
-	// ListAudit pages through the app's audit trail, newest first.
-	// PublishEvent delivers an app event, such as message.created, to the
-	// installs of the users and the organization it names whose plugins
-	// subscribe to its type, as webhooks signed with each plugin's secret.
-	// Hosted plugins take no events yet.
+	// PublishEvent queues an app event for subscribed installs of the named
+	// users and organization. Hosted plugins receive it in their event hook.
+	// Remote plugins receive a signed webhook.
 	PublishEvent(context.Context, *PublishEventRequest) (*PublishEventResponse, error)
+	// ListAudit pages through the app's audit trail, newest first.
 	ListAudit(context.Context, *ListAuditRequest) (*ListAuditResponse, error)
 	mustEmbedUnimplementedAdminServiceServer()
 }

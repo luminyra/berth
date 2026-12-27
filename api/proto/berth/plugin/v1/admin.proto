@@ -122,11 +122,9 @@ service AdminService {
     option (trans.v1.access) = {scopes: "berth.admin"};
   }
 
-  // ListAudit pages through the app's audit trail, newest first.
-  // PublishEvent delivers an app event, such as message.created, to the
-  // installs of the users and the organization it names whose plugins
-  // subscribe to its type, as webhooks signed with each plugin's secret.
-  // Hosted plugins take no events yet.
+  // PublishEvent queues an app event for subscribed installs of the named
+  // users and organization. Hosted plugins receive it in their event hook.
+  // Remote plugins receive a signed webhook.
   rpc PublishEvent(PublishEventRequest) returns (PublishEventResponse) {
     option (google.api.http) = {
       post: "/v1/admin/app/events"
@@ -135,6 +133,7 @@ service AdminService {
     option (trans.v1.access) = {scopes: "berth.admin"};
   }
 
+  // ListAudit pages through the app's audit trail, newest first.
   rpc ListAudit(ListAuditRequest) returns (ListAuditResponse) {
     option (google.api.http) = {get: "/v1/admin/app/audit"};
     option (trans.v1.access) = {scopes: "berth.admin"};

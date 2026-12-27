@@ -143,6 +143,9 @@ message GetPluginResponse {
   Plugin plugin = 1;
   // The version installs get.
   Version version = 2;
+  // Older HTTP gateways discard unknown fields. Check this before relying
+  // on InstallPluginRequest.expected_version.
+  bool checks_expected_version = 3;
 }
 
 message ListInstallsRequest {
@@ -163,6 +166,9 @@ message InstallPluginRequest {
   google.protobuf.Struct options = 4;
   // Starts disabled when true.
   bool disabled = 5;
+  // Reject the install if the offered version changed since review.
+  // Empty preserves the original behavior of installing the current offer.
+  string expected_version = 6;
 }
 
 message UpdateInstallRequest {

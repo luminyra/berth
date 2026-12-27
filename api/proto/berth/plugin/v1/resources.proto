@@ -60,6 +60,8 @@ enum ApprovalState {
   APPROVAL_STATE_EXPIRED = 4;
   // Approved, and the run failed.
   APPROVAL_STATE_FAILED = 5;
+  // The requesting machine withdrew the call before approval.
+  APPROVAL_STATE_CANCELLED = 6;
 }
 
 // AuthState is where an install's sign-in to its remote server stands.
@@ -81,7 +83,7 @@ message Plugin {
   string package = 2;
   string name = 3;
   Runtime runtime = 4;
-  // What the plugin gives: "tools", "page" or both, as "tools,page".
+  // "tools", "page", "tools,page" or "events" for an event-only plugin.
   string kind = 5;
   // A one-line summary, in English, and by language tag.
   string summary = 6;
