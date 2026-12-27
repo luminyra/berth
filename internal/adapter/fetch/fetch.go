@@ -26,7 +26,7 @@ func (h HTTP) Get(ctx context.Context, url string, limit int64) ([]byte, error) 
 	if err != nil {
 		return nil, err
 	}
-	defer res.Body.Close()
+	defer func() { _ = res.Body.Close() }()
 	if res.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("GET %s: %s", req.URL.Redacted(), res.Status)
 	}

@@ -57,3 +57,44 @@ func TestCloseIsBounded(t *testing.T) {
 		}
 	})
 }
+
+// Resource content must survive the conversion to Dock's JSON text fallback.
+func TestResourceContent(t *testing.T) {
+	t.Parallel()
+	blocks := []json.RawMessage{
+		json.RawMessage(`{"type":"resource_link","uri":"file:///notes","name":"notes","size":42}`),
+		json.RawMessage(`{"type":"resource","resource":{"uri":"file:///notes","text":"hello","mimeType":"text/plain"}}`),
+		json.RawMessage(`{"type":"custom","data":{"field":true}}`),
+	}
+	srv := httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			ID     *int64
+			Method string
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, "invalid", http.StatusBadRequest)
+			return
+		}
+		if req.ID == nil {
+			w.WriteHeader(http.StatusAccepted)
+			return
+		}
+		result := map[string]any{"protocolVersion": ProtocolVersion}
+		if req.Method == "tools/call" {
+			result = map[string]any{"content": blocks}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": *req.ID, "result": result})
+	}))
+	client := New(srv.Client(), "test")
+	target := plugins.Target{Manifest: &plugin.Manifest{Server: &plugin.Server{URL: srv.URL + "/mcp"}}}
+	res, err := client.Call(t.Context(), target, "notes", nil)
+	if err != nil || len(res.Content) != len(blocks) {
+		t.Fatalf("Call: %+v, %v", res, err)
+	}
+	for i, b := range blocks {
+		if got := res.Content[i].Text; got != string(b) {
+			t.Errorf("block %d: %q, want %s", i, got, b)
+		}
+	}
+}

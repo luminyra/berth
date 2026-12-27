@@ -102,7 +102,7 @@ func (s *session) close(ctx context.Context) {
 	}
 	s.headers(req)
 	if res, err := s.c.http.Do(req); err == nil {
-		res.Body.Close()
+		_ = res.Body.Close()
 	}
 }
 
@@ -137,11 +137,11 @@ func (s *session) post(ctx context.Context, body any) (*http.Response, error) {
 	}
 	switch {
 	case res.StatusCode == http.StatusUnauthorized || res.StatusCode == http.StatusForbidden:
-		res.Body.Close()
+		_ = res.Body.Close()
 		return nil, errs.Wrap(plugin.ErrCredentials, fmt.Sprintf("the plugin's server answered %d", res.StatusCode),
 			errs.Public.Attr("The plugin's server refused its credentials. Set them again, or sign in again."))
 	case res.StatusCode >= 300:
-		res.Body.Close()
+		_ = res.Body.Close()
 		return nil, errs.Wrap(plugin.ErrUnavailable, fmt.Sprintf("the plugin's server answered %d", res.StatusCode))
 	}
 	return res, nil
@@ -173,7 +173,7 @@ func (s *session) rpc(ctx context.Context, method string, params any) (json.RawM
 	if err != nil {
 		return nil, err
 	}
-	defer res.Body.Close()
+	defer func() { _ = res.Body.Close() }()
 	body := io.LimitReader(res.Body, maxResponse)
 	want := fmt.Sprint(id)
 	var msg *rpcMessage
@@ -292,32 +292,40 @@ func (c *Client) Call(ctx context.Context, t plugins.Target, tool string, args j
 		return nil, err
 	}
 	var r struct {
-		Content []struct {
-			Type     string `json:"type"`
-			Text     string `json:"text"`
-			Data     []byte `json:"data"`
-			MIMEType string `json:"mimeType"`
-		} `json:"content"`
-		Structured json.RawMessage `json:"structuredContent"`
-		IsError    bool            `json:"isError"`
+		Content    []json.RawMessage `json:"content"`
+		Structured json.RawMessage   `json:"structuredContent"`
+		IsError    bool              `json:"isError"`
 	}
 	if err := json.Unmarshal(raw, &r); err != nil {
 		return nil, errs.Wrap(plugin.ErrUnavailable, "tools/call: "+err.Error())
 	}
 	res := &dock.Result{IsError: r.IsError}
-	for _, b := range r.Content {
+	for _, block := range r.Content {
+		var b struct {
+			Type     string
+			Text     string
+			Data     json.RawMessage
+			MIMEType string
+		}
+		if err := json.Unmarshal(block, &b); err != nil {
+			return nil, errs.Wrap(plugin.ErrUnavailable, "tools/call: "+err.Error())
+		}
 		switch b.Type {
 		case "text":
 			res.Content = append(res.Content, dock.Text(b.Text))
-		case "image":
-			res.Content = append(res.Content, dock.Image(b.Data, b.MIMEType))
-		case "audio":
-			res.Content = append(res.Content, dock.Audio(b.Data, b.MIMEType))
-		default:
-			// resource links and embedded resources: passed on as JSON text
-			if j, err := json.Marshal(b); err == nil {
-				res.Content = append(res.Content, dock.Text(string(j)))
+		case "image", "audio":
+			var data []byte
+			if err := json.Unmarshal(b.Data, &data); err != nil {
+				return nil, errs.Wrap(plugin.ErrUnavailable, "tools/call: "+err.Error())
 			}
+			if b.Type == "image" {
+				res.Content = append(res.Content, dock.Image(data, b.MIMEType))
+			} else {
+				res.Content = append(res.Content, dock.Audio(data, b.MIMEType))
+			}
+		default:
+			// Preserve links, embedded resources and extension fields as JSON text.
+			res.Content = append(res.Content, dock.Text(string(block)))
 		}
 	}
 	if len(r.Structured) > 0 && r.Structured[0] == '{' {
