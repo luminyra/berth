@@ -61,6 +61,28 @@ func TestInstallBindsReviewedOffer(t *testing.T) {
 	}
 }
 
+type signInStore struct {
+	Store
+	state AuthState
+}
+
+func (s signInStore) TakeAuthState(context.Context, string) (AuthState, error) {
+	return s.state, nil
+}
+
+// A return URL allowed when sign-in started may have been removed since.
+func TestCallbackUsesCurrentReturnURLs(t *testing.T) {
+	state := AuthState{App: "app", ReturnURL: "https://old.test/back", ExpiresAt: time.Now().Add(time.Minute)}
+	s := Service{o: Options{
+		Store: signInStore{state: state}, Now: time.Now,
+		Apps: map[string]AppPolicy{"app": {ReturnURLs: []string{"https://new.test/"}}},
+	}}
+	back, err := s.CompleteAuthorization(t.Context(), "state", "", "access_denied")
+	if err == nil || back != nil {
+		t.Fatalf("denied sign-in: redirect %v, error %v", back, err)
+	}
+}
+
 func TestReturnURLAllowed(t *testing.T) {
 	for _, c := range []struct {
 		raw, prefix string

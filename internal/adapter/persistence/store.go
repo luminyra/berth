@@ -470,7 +470,10 @@ type authStatePO struct {
 
 func (s *Store) SaveAuthState(ctx context.Context, a plugins.AuthState) error {
 	_, err := s.db.Exec(ctx, `INSERT INTO oauth_states (state, install_id, app_id, user_id, flow, return_url, expires_at)
-		VALUES (@state, @install, @app, @user, @flow, @return, @expires)`,
+		VALUES (@state, @install, @app, @user, @flow, @return, @expires)
+		ON CONFLICT (install_id) WHERE claimed IS NOT NULL DO UPDATE SET
+			state=EXCLUDED.state, app_id=EXCLUDED.app_id, user_id=EXCLUDED.user_id,
+			flow=EXCLUDED.flow, return_url=EXCLUDED.return_url, expires_at=EXCLUDED.expires_at, claimed=false`,
 		cask.Args{"state": a.State, "install": a.InstallID, "app": a.App, "user": a.User, "flow": a.Flow, "return": a.ReturnURL, "expires": a.ExpiresAt})
 	if err != nil {
 		return err
@@ -480,12 +483,21 @@ func (s *Store) SaveAuthState(ctx context.Context, a plugins.AuthState) error {
 }
 
 func (s *Store) TakeAuthState(ctx context.Context, state string) (plugins.AuthState, error) {
-	po, err := s.db.Get[authStatePO](ctx, `DELETE FROM oauth_states WHERE state = @state
+	po, err := s.db.Get[authStatePO](ctx, `UPDATE oauth_states SET claimed=true WHERE state = @state AND NOT claimed
 		RETURNING state, install_id, app_id, user_id, flow, return_url, expires_at`, cask.Args{"state": state})
 	if err != nil {
 		return plugins.AuthState{}, notFound(err)
 	}
 	return plugins.AuthState{State: po.State, InstallID: po.InstallID, App: po.App, User: po.User, Flow: po.Flow, ReturnURL: po.ReturnURL, ExpiresAt: po.ExpiresAt.UTC()}, nil
+}
+
+// FinishAuthState serializes with upgrades and rejects a callback displaced
+// by a newer login, including one begun during the token exchange.
+func (s *Store) FinishAuthState(ctx context.Context, state, installID string, revision int64) error {
+	res, err := s.db.Exec(ctx, `DELETE FROM oauth_states WHERE state=@state AND install_id=@install AND claimed
+		AND expires_at>clock_timestamp() AND EXISTS (SELECT FROM installs WHERE id=@install AND revision=@revision FOR UPDATE)`,
+		cask.Args{"install": installID, "revision": revision, "state": state})
+	return affected(res, err)
 }
 
 // Approvals.

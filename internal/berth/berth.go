@@ -203,7 +203,7 @@ func assemble(ctx context.Context, cfg Config, o Options, base *slog.Logger, onC
 	pagesURL := strings.TrimSuffix(cfg.Pages.PublicURL, "/")
 	options := plugins.Options{
 		Store: persistence.New(db), Blobs: store, Sealer: sealer, Fetcher: fetch.HTTP{Client: outbound},
-		Runtime: router, Inspector: inspector, OAuth: oauth.Client{HTTP: outbound, Name: "berth"},
+		Runtime: router, Inspector: inspector, OAuth: oauth.Client{HTTP: remoteClient, Name: "berth", Registrations: cfg.OAuthClients},
 		Notifier: webhooks.Queue{Q: queue}, Hooks: webhooks.Queue{Q: queue}, Audit: auditLog, IDs: ids.V7{},
 		Pages: secrets.Pages{Signer: signer, Audience: public, TTL: cfg.Pages.TokenTTL}, PagesURL: pagesURL, BridgeURL: public + "/v1/bridge",
 		Limits: limiter, Apps: policies, CallbackURL: public + "/oauth/callback",

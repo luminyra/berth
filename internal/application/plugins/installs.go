@@ -376,6 +376,13 @@ func (s *Service) credentials(ctx context.Context, installID string) (map[string
 // signInTTL bounds a sign-in in progress.
 const signInTTL = 10 * time.Minute
 
+// pendingLogin keeps the approved target immutable across the browser trip.
+type pendingLogin struct {
+	Flow            *OAuthFlow
+	Plugin, Version string
+	Revision        int64
+}
+
 // StartAuthorization begins the OAuth sign-in of a remote plugin's install
 // and returns the URL to open. The sign-in returns to returnURL, which
 // must start with one of the app's return URLs.
@@ -391,26 +398,35 @@ func (s *Service) StartAuthorization(ctx context.Context, c Caller, installID, r
 	if err != nil {
 		return "", err
 	}
-	if returnURL != "" && !slices.ContainsFunc(policy.ReturnURLs, func(p string) bool { return returnURLAllowed(returnURL, p) }) {
+	if returnURL != "" && !policy.allowsReturn(returnURL) {
 		return "", plugin.Invalid("return_url", "is not one of the app's return URLs")
 	}
-	v, err := s.o.Store.Version(ctx, in.PluginID, in.Version)
+	sv, err := s.permitted(ctx, in, in.Version)
 	if err != nil {
 		return "", err
 	}
+	v := sv.version
 	if !v.Manifest.NeedsSignIn() {
 		return "", plugin.Invalid("install_id", "the plugin takes no sign-in")
 	}
 	state := rand.Text()
-	u, flow, err := s.o.OAuth.Begin(ctx, v.Manifest.Server, s.o.CallbackURL, state)
+	u, flow, err := s.o.OAuth.Begin(ctx, OAuthTarget{App: c.App, Plugin: in.PluginID, Server: v.Manifest.Server}, s.o.CallbackURL, state)
 	if err != nil {
 		return "", errs.Wrap(plugin.ErrAuthorization, err.Error())
 	}
+	sealed, err := s.sealOAuth(pendingLogin{Flow: flow, Plugin: in.PluginID, Version: in.Version, Revision: in.Root.Version()}, "oauth-flow:"+state)
+	if err != nil {
+		return "", err
+	}
 	err = s.o.Store.SaveAuthState(ctx, AuthState{
 		State: state, InstallID: in.ID(), App: c.App, User: c.User, ReturnURL: returnURL,
-		Flow: s.o.Sealer.Seal(string(flow), "oauth-flow:"+state), ExpiresAt: s.now().Add(signInTTL),
+		Flow: sealed, ExpiresAt: s.now().Add(signInTTL),
 	})
 	return u, err
+}
+
+func (p AppPolicy) allowsReturn(raw string) bool {
+	return slices.ContainsFunc(p.ReturnURLs, func(prefix string) bool { return returnURLAllowed(raw, prefix) })
 }
 
 // returnURLAllowed reports whether a sign-in may return to raw under the
@@ -446,24 +462,25 @@ func returnURLAllowed(raw, prefix string) bool {
 
 // CompleteAuthorization finishes a sign-in from the authorization server's
 // callback and returns where to send the browser.
-func (s *Service) CompleteAuthorization(ctx context.Context, state, code, failure string) (string, error) {
+func (s *Service) CompleteAuthorization(ctx context.Context, state, code, failure string) (*url.URL, error) {
 	st, err := s.o.Store.TakeAuthState(ctx, state)
 	if err != nil {
-		return "", errs.Wrap(plugin.ErrAuthorization, "unknown sign-in state")
+		return nil, errs.Wrap(plugin.ErrAuthorization, "unknown sign-in state")
 	}
-	back := func(outcome string) string {
-		if st.ReturnURL == "" {
-			return ""
+	back := func(outcome string) *url.URL {
+		// The app's allowed destinations may have changed since sign-in began.
+		if st.ReturnURL == "" || !s.o.Apps[st.App].allowsReturn(st.ReturnURL) {
+			return nil
 		}
 		u, err := url.Parse(st.ReturnURL)
 		if err != nil {
-			return ""
+			return nil
 		}
 		q := u.Query()
 		q.Set("berth_install", st.InstallID)
 		q.Set("berth_auth", outcome)
 		u.RawQuery = q.Encode()
-		return u.String()
+		return u
 	}
 	if !s.now().Before(st.ExpiresAt) {
 		return back("expired"), errs.Wrap(plugin.ErrAuthorization, "the sign-in expired")
@@ -471,15 +488,50 @@ func (s *Service) CompleteAuthorization(ctx context.Context, state, code, failur
 	if failure != "" || code == "" {
 		return back("denied"), errs.Wrap(plugin.ErrAuthorization, "the authorization server refused: "+failure)
 	}
-	flow, err := s.o.Sealer.Open(st.Flow, "oauth-flow:"+state)
+	var login pendingLogin
+	if err := s.openOAuth(st.Flow, "oauth-flow:"+state, &login); err != nil || login.Flow == nil || s.o.OAuth == nil {
+		return back("failed"), plugin.ErrAuthorization
+	}
+	in, err := s.o.Store.Install(ctx, st.InstallID)
+	if err != nil || in.App != st.App || in.PluginID != login.Plugin || in.Version != login.Version || in.Root.Version() != login.Revision {
+		return back("expired"), plugin.ErrAuthorization
+	}
+	check := func(ctx context.Context) (OAuthTarget, error) {
+		sv, err := s.permitted(ctx, in, in.Version)
+		if err != nil {
+			return OAuthTarget{}, err
+		}
+		m := sv.version.Manifest
+		if !m.NeedsSignIn() || m.Server.URL != login.Flow.Resource {
+			return OAuthTarget{}, plugin.ErrAuthorization
+		}
+		return OAuthTarget{App: st.App, Plugin: in.PluginID, Server: m.Server}, nil
+	}
+	if _, err := check(ctx); err != nil {
+		return back("failed"), err
+	}
+	tok, err := s.o.OAuth.Exchange(ctx, login.Flow, code)
 	if err != nil {
 		return back("failed"), errs.Wrap(plugin.ErrAuthorization, err.Error())
 	}
-	tok, err := s.o.OAuth.Exchange(ctx, []byte(flow), code)
+	// Do not hold a database connection while the provider is responding.
+	err = s.o.Store.Tx(ctx, func(ctx context.Context) error {
+		if err := s.o.Store.FinishAuthState(ctx, state, st.InstallID, login.Revision); err != nil {
+			if errors.Is(err, plugin.ErrNotFound) {
+				return plugin.ErrAuthorization
+			}
+			return err
+		}
+		target, err := check(ctx)
+		if err != nil {
+			return err
+		}
+		if !tok.matches(target) {
+			return plugin.ErrAuthorization
+		}
+		return s.saveToken(ctx, st.InstallID, tok)
+	})
 	if err != nil {
-		return back("failed"), errs.Wrap(plugin.ErrAuthorization, err.Error())
-	}
-	if err := s.saveToken(ctx, st.InstallID, tok); err != nil {
 		return back("failed"), err
 	}
 	s.tools.forgetInstall(st.InstallID)
@@ -488,12 +540,29 @@ func (s *Service) CompleteAuthorization(ctx context.Context, state, code, failur
 	return back("ok"), nil
 }
 
-func (s *Service) saveToken(ctx context.Context, installID string, t Token) error {
-	raw, err := json.Marshal(t)
+// sealOAuth keeps the JSON for flows and tokens inside the sealing boundary.
+func (s *Service) sealOAuth(v any, ad string) (string, error) {
+	raw, err := json.Marshal(v)
+	if err != nil {
+		return "", err
+	}
+	return s.o.Sealer.Seal(string(raw), ad), nil
+}
+
+func (s *Service) openOAuth(sealed, ad string, v any) error {
+	raw, err := s.o.Sealer.Open(sealed, ad)
 	if err != nil {
 		return err
 	}
-	return s.o.Store.SetCredential(ctx, installID, plugin.OAuthName, s.o.Sealer.Seal(string(raw), credentialAD(installID, plugin.OAuthName)))
+	return json.Unmarshal([]byte(raw), v)
+}
+
+func (s *Service) saveToken(ctx context.Context, installID string, t Token) error {
+	sealed, err := s.sealOAuth(t, credentialAD(installID, plugin.OAuthName))
+	if err != nil {
+		return err
+	}
+	return s.o.Store.SetCredential(ctx, installID, plugin.OAuthName, sealed)
 }
 
 // refreshTimeout bounds renewing an install's OAuth tokens, which holds a
@@ -507,15 +576,23 @@ func errSignInExpired(detail string) error {
 
 // openToken opens an install's sealed OAuth tokens.
 func (s *Service) openToken(installID, sealed string) (Token, error) {
-	raw, err := s.o.Sealer.Open(sealed, credentialAD(installID, plugin.OAuthName))
-	if err != nil {
-		return Token{}, errs.Wrap(plugin.ErrCredentials, err.Error())
-	}
 	var t Token
-	if err := json.Unmarshal([]byte(raw), &t); err != nil {
+	if err := s.openOAuth(sealed, credentialAD(installID, plugin.OAuthName), &t); err != nil {
 		return Token{}, errs.Wrap(plugin.ErrCredentials, err.Error())
 	}
 	return t, nil
+}
+
+// A version change must never forward a bearer token to another resource.
+func (t Token) matches(target OAuthTarget) bool {
+	if t.Resource != "" && t.Resource != target.Server.URL {
+		return false
+	}
+	if b := t.Binding; b != nil {
+		o := target.Server.Auth.OAuth
+		return o != nil && b.App == target.App && b.Plugin == target.Plugin && o.ClientID == t.ClientID && b.Issuer == o.Issuer && slices.Equal(b.Scopes, o.Scopes)
+	}
+	return true
 }
 
 // fresh reports whether an access token outlives the next minute.
@@ -531,7 +608,7 @@ func (s *Service) fresh(t Token) bool {
 // of an install run one at a time: concurrent calls in this replica share
 // one, and each holds the sign-in's row lock and renews from the tokens it
 // reads under it, which another replica may have renewed meanwhile.
-func (s *Service) token(ctx context.Context, installID string, sealed map[string]string) (string, error) {
+func (s *Service) token(ctx context.Context, installID string, sealed map[string]string, target OAuthTarget) (string, error) {
 	v, ok := sealed[plugin.OAuthName]
 	if !ok {
 		return "", nil
@@ -539,6 +616,9 @@ func (s *Service) token(ctx context.Context, installID string, sealed map[string
 	t, err := s.openToken(installID, v)
 	if err != nil {
 		return "", err
+	}
+	if !t.matches(target) {
+		return "", errSignInExpired("the plugin authorization changed")
 	}
 	if s.fresh(t) {
 		return t.Access, nil
@@ -552,13 +632,13 @@ func (s *Service) token(ctx context.Context, installID string, sealed map[string
 	return s.refreshes.Do(ctx, installID, func(context.Context) (string, error) {
 		ctx, cancel := context.WithTimeout(work, refreshTimeout)
 		defer cancel()
-		return s.renewToken(ctx, installID)
+		return s.renewToken(ctx, installID, target)
 	})
 }
 
 // renewToken renews an install's OAuth tokens under its sign-in's row lock,
 // unless they were renewed meanwhile.
-func (s *Service) renewToken(ctx context.Context, installID string) (string, error) {
+func (s *Service) renewToken(ctx context.Context, installID string, target OAuthTarget) (string, error) {
 	var access string
 	err := s.o.Store.Tx(ctx, func(ctx context.Context) error {
 		sealed, err := s.o.Store.LockCredential(ctx, installID, plugin.OAuthName)
@@ -571,6 +651,9 @@ func (s *Service) renewToken(ctx context.Context, installID string) (string, err
 		t, err := s.openToken(installID, sealed)
 		if err != nil {
 			return err
+		}
+		if !t.matches(target) {
+			return errSignInExpired("the plugin authorization changed")
 		}
 		if s.fresh(t) {
 			access = t.Access

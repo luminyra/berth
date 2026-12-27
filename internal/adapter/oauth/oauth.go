@@ -7,6 +7,7 @@
 package oauth
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -17,6 +18,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -30,20 +32,11 @@ type Client struct {
 	// HTTP sends requests; guard it against private networks.
 	HTTP *http.Client
 	// Name is the client name berth registers as.
-	Name string
+	Name          string
+	Registrations []Registration
 }
 
 var _ plugins.OAuth = Client{}
-
-// flow is what a sign-in keeps until its callback.
-type flow struct {
-	Verifier     string `json:"verifier"`
-	TokenURL     string `json:"token_url"`
-	ClientID     string `json:"client_id"`
-	ClientSecret string `json:"client_secret,omitempty"`
-	RedirectURI  string `json:"redirect_uri"`
-	Resource     string `json:"resource"`
-}
 
 type serverMeta struct {
 	Issuer                string   `json:"issuer"`
@@ -63,7 +56,7 @@ func (c Client) getJSON(ctx context.Context, u string, v any) error {
 	if err != nil {
 		return err
 	}
-	defer res.Body.Close()
+	defer func() { _ = res.Body.Close() }()
 	if res.StatusCode != http.StatusOK {
 		return fmt.Errorf("GET %s: %s", req.URL.Redacted(), res.Status)
 	}
@@ -106,17 +99,31 @@ func (c Client) issuer(ctx context.Context, s *plugin.Server) (string, error) {
 }
 
 func (c Client) metadata(ctx context.Context, issuer string) (serverMeta, error) {
-	var m serverMeta
-	for _, suffix := range []string{"oauth-authorization-server", "openid-configuration"} {
-		u, err := wellKnown(issuer, suffix)
+	u, err := secure("issuer", issuer)
+	if err != nil || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return serverMeta{}, errors.New("invalid authorization server issuer")
+	}
+	// RFC 8414 inserts its path before the issuer path. OpenID Connect
+	// appends the discovery path, including for realms and tenant IDs.
+	primary, err := wellKnown(issuer, "oauth-authorization-server")
+	if err != nil {
+		return serverMeta{}, err
+	}
+	paths := []string{primary, strings.TrimSuffix(issuer, "/") + "/.well-known/openid-configuration"}
+	if strings.Trim(u.Path, "/") != "" {
+		legacy, err := wellKnown(issuer, "openid-configuration")
 		if err != nil {
-			return m, err
+			return serverMeta{}, err
 		}
-		if err := c.getJSON(ctx, u, &m); err == nil && m.AuthorizationEndpoint != "" && m.TokenEndpoint != "" {
+		paths = append(paths, legacy)
+	}
+	for _, path := range paths {
+		var m serverMeta
+		if err := c.getJSON(ctx, path, &m); err == nil && m.AuthorizationEndpoint != "" && m.TokenEndpoint != "" {
 			return m, nil
 		}
 	}
-	return m, fmt.Errorf("authorization server %s has no metadata", issuer)
+	return serverMeta{}, fmt.Errorf("authorization server %s has no metadata", issuer)
 }
 
 // secure fails unless raw is an https URL, or one on the loopback
@@ -126,7 +133,10 @@ func secure(what, raw string) (*url.URL, error) {
 	if err != nil {
 		return nil, fmt.Errorf("the %s: %w", what, err)
 	}
-	if u.Scheme == "https" && u.Host != "" {
+	if u.Hostname() == "" || u.User != nil || u.Fragment != "" {
+		return nil, fmt.Errorf("invalid %s", what)
+	}
+	if u.Scheme == "https" {
 		return u, nil
 	}
 	if u.Scheme == "http" && veto.Loopback(u.Hostname()) {
@@ -142,11 +152,14 @@ func (c Client) register(ctx context.Context, m serverMeta, redirectURI string) 
 	if _, err := secure("registration endpoint", m.RegistrationEndpoint); err != nil {
 		return "", "", err
 	}
-	body, _ := json.Marshal(map[string]any{
+	body, err := json.Marshal(map[string]any{
 		"client_name": c.Name, "redirect_uris": []string{redirectURI}, "grant_types": []string{"authorization_code", "refresh_token"},
 		"response_types": []string{"code"}, "token_endpoint_auth_method": "none",
 	})
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, m.RegistrationEndpoint, strings.NewReader(string(body)))
+	if err != nil {
+		return "", "", err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, m.RegistrationEndpoint, bytes.NewReader(body))
 	if err != nil {
 		return "", "", err
 	}
@@ -155,7 +168,7 @@ func (c Client) register(ctx context.Context, m serverMeta, redirectURI string) 
 	if err != nil {
 		return "", "", err
 	}
-	defer res.Body.Close()
+	defer func() { _ = res.Body.Close() }()
 	if res.StatusCode/100 != 2 {
 		return "", "", fmt.Errorf("registration: %s", res.Status)
 	}
@@ -170,7 +183,12 @@ func (c Client) register(ctx context.Context, m serverMeta, redirectURI string) 
 }
 
 // Begin prepares a sign-in to s.
-func (c Client) Begin(ctx context.Context, s *plugin.Server, redirectURI, state string) (string, []byte, error) {
+func (c Client) Begin(ctx context.Context, target plugins.OAuthTarget, redirectURI, state string) (string, *plugins.OAuthFlow, error) {
+	r, err := c.registration(target)
+	if err != nil {
+		return "", nil, err
+	}
+	s := target.Server
 	issuer, err := c.issuer(ctx, s)
 	if err != nil {
 		return "", nil, err
@@ -181,8 +199,14 @@ func (c Client) Begin(ctx context.Context, s *plugin.Server, redirectURI, state 
 	}
 	// RFC 8414 §3.3: the metadata must be the issuer's own, so that a
 	// resource cannot pass off another server's endpoints as its issuer's.
-	if m.Issuer != "" && strings.TrimSuffix(m.Issuer, "/") != strings.TrimSuffix(issuer, "/") {
+	if strings.TrimSuffix(m.Issuer, "/") != strings.TrimSuffix(issuer, "/") {
 		return "", nil, fmt.Errorf("the authorization server's metadata names issuer %q, not %q", m.Issuer, issuer)
+	}
+	if len(m.CodeChallengeMethods) > 0 && !slices.Contains(m.CodeChallengeMethods, "S256") {
+		return "", nil, errors.New("authorization server does not support S256")
+	}
+	if r != nil && (m.Issuer != r.Issuer || m.TokenEndpoint != r.TokenURL) {
+		return "", nil, errRegistration
 	}
 	u, err := secure("authorization endpoint", m.AuthorizationEndpoint)
 	if err != nil {
@@ -191,7 +215,7 @@ func (c Client) Begin(ctx context.Context, s *plugin.Server, redirectURI, state 
 	if _, err := secure("token endpoint", m.TokenEndpoint); err != nil {
 		return "", nil, err
 	}
-	f := flow{TokenURL: m.TokenEndpoint, RedirectURI: redirectURI, Resource: s.URL, Verifier: rand.Text() + rand.Text()}
+	f := &plugins.OAuthFlow{TokenURL: m.TokenEndpoint, RedirectURI: redirectURI, Resource: s.URL, Verifier: rand.Text() + rand.Text()}
 	var scopes []string
 	if o := s.Auth.OAuth; o != nil {
 		f.ClientID, scopes = o.ClientID, o.Scopes
@@ -206,24 +230,42 @@ func (c Client) Begin(ctx context.Context, s *plugin.Server, redirectURI, state 
 		"response_type": {"code"}, "client_id": {f.ClientID}, "redirect_uri": {redirectURI}, "state": {state},
 		"code_challenge": {base64.RawURLEncoding.EncodeToString(sum[:])}, "code_challenge_method": {"S256"}, "resource": {s.URL},
 	}
+	if r != nil {
+		f.Binding = &plugins.OAuthBinding{App: r.App, Plugin: r.Plugin, Issuer: r.Issuer, Scopes: slices.Clone(scopes)}
+		if r.ScopeOnly {
+			q.Del("resource")
+		}
+		if r.AccessTypeOffline {
+			q.Set("access_type", "offline")
+		}
+	}
 	if len(scopes) > 0 {
 		q.Set("scope", strings.Join(scopes, " "))
 	}
 	// The endpoint's own query keeps only what berth does not set: it must
 	// not replace the state, the redirect URI or the PKCE challenge.
 	for k, v := range u.Query() {
-		if _, set := q[k]; !set {
+		if _, set := q[k]; !set && k != "resource" {
 			q[k] = v
 		}
 	}
 	u.RawQuery = q.Encode()
-	raw, err := json.Marshal(f)
-	return u.String(), raw, err
+	return u.String(), f, nil
 }
 
-func (c Client) token(ctx context.Context, tokenURL string, form url.Values, f flow) (plugins.Token, error) {
+func (c Client) token(ctx context.Context, tokenURL string, form url.Values, f *plugins.OAuthFlow) (plugins.Token, error) {
 	if _, err := secure("token endpoint", tokenURL); err != nil {
 		return plugins.Token{}, err
+	}
+	r, err := c.bound(f)
+	if err != nil {
+		return plugins.Token{}, err
+	}
+	if r != nil {
+		form.Set("client_secret", r.ClientSecret)
+		if r.ScopeOnly {
+			form.Del("resource")
+		}
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, tokenURL, strings.NewReader(form.Encode()))
 	if err != nil {
@@ -234,11 +276,14 @@ func (c Client) token(ctx context.Context, tokenURL string, form url.Values, f f
 	if f.ClientSecret != "" {
 		req.SetBasicAuth(url.QueryEscape(f.ClientID), url.QueryEscape(f.ClientSecret))
 	}
-	res, err := c.HTTP.Do(req)
+	// Never replay authorization codes, refresh tokens or secrets on a redirect.
+	client := *c.HTTP
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	res, err := client.Do(req)
 	if err != nil {
 		return plugins.Token{}, err
 	}
-	defer res.Body.Close()
+	defer func() { _ = res.Body.Close() }()
 	var out struct {
 		AccessToken  string `json:"access_token"`
 		RefreshToken string `json:"refresh_token"`
@@ -251,7 +296,7 @@ func (c Client) token(ctx context.Context, tokenURL string, form url.Values, f f
 	if res.StatusCode != http.StatusOK || out.AccessToken == "" {
 		return plugins.Token{}, fmt.Errorf("token: %s %s", res.Status, out.Error)
 	}
-	t := plugins.Token{Access: out.AccessToken, Refresh: out.RefreshToken, TokenURL: tokenURL, ClientID: f.ClientID, ClientSecret: f.ClientSecret, Resource: f.Resource}
+	t := plugins.Token{Binding: f.Binding, Access: out.AccessToken, Refresh: out.RefreshToken, TokenURL: tokenURL, ClientID: f.ClientID, ClientSecret: f.ClientSecret, Resource: f.Resource}
 	if out.ExpiresIn > 0 {
 		t.Expiry = time.Now().Add(time.Duration(out.ExpiresIn) * time.Second)
 	}
@@ -259,11 +304,7 @@ func (c Client) token(ctx context.Context, tokenURL string, form url.Values, f f
 }
 
 // Exchange trades the callback's code for tokens.
-func (c Client) Exchange(ctx context.Context, raw []byte, code string) (plugins.Token, error) {
-	var f flow
-	if err := json.Unmarshal(raw, &f); err != nil {
-		return plugins.Token{}, err
-	}
+func (c Client) Exchange(ctx context.Context, f *plugins.OAuthFlow, code string) (plugins.Token, error) {
 	form := url.Values{"grant_type": {"authorization_code"}, "code": {code}, "redirect_uri": {f.RedirectURI},
 		"code_verifier": {f.Verifier}, "resource": {f.Resource}}
 	if f.ClientSecret == "" {
@@ -274,7 +315,7 @@ func (c Client) Exchange(ctx context.Context, raw []byte, code string) (plugins.
 
 // Refresh renews tokens.
 func (c Client) Refresh(ctx context.Context, t plugins.Token) (plugins.Token, error) {
-	f := flow{ClientID: t.ClientID, ClientSecret: t.ClientSecret, Resource: t.Resource}
+	f := &plugins.OAuthFlow{Binding: t.Binding, TokenURL: t.TokenURL, ClientID: t.ClientID, ClientSecret: t.ClientSecret, Resource: t.Resource}
 	form := url.Values{"grant_type": {"refresh_token"}, "refresh_token": {t.Refresh}, "resource": {t.Resource}}
 	if f.ClientSecret == "" {
 		form.Set("client_id", f.ClientID)

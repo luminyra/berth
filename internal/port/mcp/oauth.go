@@ -22,8 +22,10 @@ func (c Callback) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	back, err := c.Plugins.CompleteAuthorization(r.Context(), q.Get("state"), q.Get("code"), q.Get("error"))
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Referrer-Policy", "no-referrer")
-	if back != "" {
-		http.Redirect(w, r, back, http.StatusFound)
+	if back != nil {
+		// Return only the validated location, without an HTML copy of its query.
+		w.Header().Set("Location", back.String())
+		w.WriteHeader(http.StatusFound)
 		return
 	}
 	msg := "Signed in."

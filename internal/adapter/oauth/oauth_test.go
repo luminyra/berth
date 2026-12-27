@@ -70,7 +70,7 @@ func TestBeginRefusesPlainEndpoints(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			s, srv := authServer(t, meta)
-			_, _, err := Client{HTTP: s.Client()}.Begin(t.Context(), srv, "https://berth.test/oauth/callback", "state-1")
+			_, _, err := Client{HTTP: s.Client()}.Begin(t.Context(), plugins.OAuthTarget{Server: srv}, "https://berth.test/oauth/callback", "state-1")
 			if err == nil || !strings.Contains(err.Error(), "not https") {
 				t.Fatalf("Begin: %v", err)
 			}
@@ -91,7 +91,7 @@ func TestBeginChecksIssuer(t *testing.T) {
 		return map[string]any{"issuer": "https://other.example", "authorization_endpoint": base + "/as/authorize",
 			"token_endpoint": base + "/as/token", "registration_endpoint": base + "/as/register"}
 	})
-	if _, _, err := (Client{HTTP: s.Client()}).Begin(t.Context(), srv, "https://berth.test/oauth/callback", "state-1"); err == nil || !strings.Contains(err.Error(), "issuer") {
+	if _, _, err := (Client{HTTP: s.Client()}).Begin(t.Context(), plugins.OAuthTarget{Server: srv}, "https://berth.test/oauth/callback", "state-1"); err == nil || !strings.Contains(err.Error(), "issuer") {
 		t.Fatalf("Begin: %v", err)
 	}
 }
@@ -103,7 +103,7 @@ func TestBeginKeepsItsParameters(t *testing.T) {
 		return map[string]any{"issuer": base + "/as", "token_endpoint": base + "/as/token", "registration_endpoint": base + "/as/register",
 			"authorization_endpoint": base + "/as/authorize?state=evil&redirect_uri=https://evil.test/&code_challenge=x&tenant=t1"}
 	})
-	raw, _, err := Client{HTTP: s.Client()}.Begin(t.Context(), srv, "https://berth.test/oauth/callback", "state-1")
+	raw, _, err := Client{HTTP: s.Client()}.Begin(t.Context(), plugins.OAuthTarget{Server: srv}, "https://berth.test/oauth/callback", "state-1")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -3,12 +3,12 @@
 package e2e
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -120,7 +120,7 @@ func TestOAuthSignIn(t *testing.T) {
 	as := startAuthServer(t, 3600)
 	userToken := e.ward.token(t, user, map[string]any{"sid": "s1"})
 	agentToken := e.ward.token(t, agent, map[string]any{"machine_kind": "agent", "owner_id": user})
-	manifest, _ := json.Marshal(map[string]any{"name": "Mail", "version": "1.0.0", "url": as.url + "/mcp", "auth": map[string]any{"type": "oauth2"}})
+	manifest := mustJSON(t, map[string]any{"name": "Mail", "version": "1.0.0", "url": as.url + "/mcp", "auth": map[string]any{"type": "oauth2"}})
 	e.call("POST", "/v1/admin/plugins:addRemote", e.operator, map[string]any{"pluginId": "mail", "version": "1.0.0", "manifestJson": string(manifest), "approve": true}, 200, nil)
 	var in install
 	e.call("POST", "/v1/installs", userToken, map[string]any{"pluginId": "mail", "scope": "SCOPE_USER"}, 200, &in)
@@ -152,32 +152,17 @@ func TestOAuthSignIn(t *testing.T) {
 	as.mu.Unlock()
 
 	// The authorization server sends the browser back with a code.
-	noRedirect := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	callback := func(query string) *url.URL {
-		res, err := noRedirect.Get(e.api + "/oauth/callback?" + query)
-		if err != nil {
-			t.Fatal(err)
-		}
-		res.Body.Close()
-		loc, err := res.Location()
-		if err != nil {
-			t.Fatalf("callback: %d, no redirect", res.StatusCode)
-		}
-		return loc
+	status, loc := callback(t, e, q.Get("state"))
+	if status != http.StatusFound || loc == nil {
+		t.Fatalf("callback: %d, no redirect", status)
 	}
-	loc := callback(url.Values{"state": {q.Get("state")}, "code": {"code-1"}}.Encode())
 	if !strings.HasPrefix(loc.String(), "https://app.test/plugins?") || loc.Query().Get("berth_auth") != "ok" || loc.Query().Get("berth_install") != in.ID {
 		t.Fatalf("callback went to %s", loc)
 	}
 	// The state is spent: the callback has nowhere to send the browser
 	// back to, and says so.
-	res, err := noRedirect.Get(e.api + "/oauth/callback?" + url.Values{"state": {q.Get("state")}, "code": {"code-1"}}.Encode())
-	if err != nil {
-		t.Fatal(err)
-	}
-	res.Body.Close()
-	if res.StatusCode != http.StatusBadRequest {
-		t.Fatalf("a spent state: %d", res.StatusCode)
+	if status, _ := callback(t, e, q.Get("state")); status != http.StatusBadRequest {
+		t.Fatalf("a spent state: %d", status)
 	}
 
 	if r := e.callTool("/mcp", agentToken, "mail__inbox", map[string]any{}); r.text() != "3 unread" {
@@ -195,11 +180,32 @@ func TestOAuthSignIn(t *testing.T) {
 	}
 }
 
+func callback(t *testing.T, e *env, state string) (int, *url.URL) {
+	t.Helper()
+	noRedirect := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	query := url.Values{"state": {state}, "code": {"code-1"}}
+	res, err := noRedirect.Do(request(t, http.MethodGet, e.api+"/oauth/callback?"+query.Encode(), nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := res.Body.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if res.StatusCode != http.StatusFound {
+		return res.StatusCode, nil
+	}
+	loc, err := res.Location()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return res.StatusCode, loc
+}
+
 // signIn installs the authorization server's plugin for the user and
 // signs in to it, returning the install's ID.
 func signIn(t *testing.T, e *env, as *authServer, userToken string) string {
 	t.Helper()
-	manifest, _ := json.Marshal(map[string]any{"name": "Mail", "version": "1.0.0", "url": as.url + "/mcp", "auth": map[string]any{"type": "oauth2"}})
+	manifest := mustJSON(t, map[string]any{"name": "Mail", "version": "1.0.0", "url": as.url + "/mcp", "auth": map[string]any{"type": "oauth2"}})
 	e.call("POST", "/v1/admin/plugins:addRemote", e.operator, map[string]any{"pluginId": "mail", "version": "1.0.0", "manifestJson": string(manifest), "approve": true}, 200, nil)
 	var in install
 	e.call("POST", "/v1/installs", userToken, map[string]any{"pluginId": "mail", "scope": "SCOPE_USER"}, 200, &in)
@@ -215,22 +221,22 @@ func signIn(t *testing.T, e *env, as *authServer, userToken string) string {
 	as.mu.Lock()
 	as.challenge, as.resource = q.Get("code_challenge"), q.Get("resource")
 	as.mu.Unlock()
-	noRedirect := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	res, err := noRedirect.Get(e.api + "/oauth/callback?" + url.Values{"state": {q.Get("state")}, "code": {"code-1"}}.Encode())
-	if err != nil {
-		t.Fatal(err)
-	}
-	res.Body.Close()
-	if loc, err := res.Location(); err != nil || loc.Query().Get("berth_auth") != "ok" {
-		t.Fatalf("callback: %d %v", res.StatusCode, loc)
+	if status, loc := callback(t, e, q.Get("state")); status != http.StatusFound || loc == nil || loc.Query().Get("berth_auth") != "ok" {
+		t.Fatalf("callback: %d %v", status, loc)
 	}
 	return in.ID
 }
 
 // inbox calls the plugin's tool as the agent, from any goroutine.
 func inbox(e *env, agentToken string) (string, error) {
-	body, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": map[string]any{"name": "mail__inbox", "arguments": map[string]any{}}})
-	req, _ := http.NewRequest(http.MethodPost, e.api+"/mcp", strings.NewReader(string(body)))
+	body, err := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": map[string]any{"name": "mail__inbox", "arguments": map[string]any{}}})
+	if err != nil {
+		return "", err
+	}
+	req, err := http.NewRequestWithContext(e.t.Context(), http.MethodPost, e.api+"/mcp", bytes.NewReader(body))
+	if err != nil {
+		return "", err
+	}
 	req.Header.Set("Authorization", "Bearer "+agentToken)
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json, text/event-stream")
@@ -238,8 +244,10 @@ func inbox(e *env, agentToken string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	defer res.Body.Close()
-	data, _ := io.ReadAll(res.Body)
+	data, err := readBody(res)
+	if err != nil {
+		return "", err
+	}
 	var answer struct {
 		Result mcpResult `json:"result"`
 	}

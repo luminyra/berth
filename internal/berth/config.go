@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/luminyra/berth/internal/adapter/oauth"
 	"github.com/luminyra/berth/internal/domain/plugin"
 	"github.com/luminyra/berth/internal/port/rpc"
 	"github.com/luminyra/cask"
@@ -38,6 +39,8 @@ type Config struct {
 	// Apps are the ward apps berth serves, each with its own users,
 	// installs and policy.
 	Apps []App `toml:"apps"`
+	// OAuthClients are operator-owned registrations for remote plugins.
+	OAuthClients []oauth.Registration `toml:"oauth_clients"`
 	// Operators are the keys of berth's operators, who run the market:
 	// sources, imports and reviews.
 	Operators []Key `toml:"operators"`
@@ -350,6 +353,19 @@ func (c *Config) Validate() error {
 		if c.Ward != nil && a.SecretKey == "" {
 			p.Addf(at("apps", i)+".secret_key", "is required to ask ward who owns a machine")
 		}
+	}
+	seenClients := map[[2]string]bool{}
+	for i, r := range c.OAuthClients {
+		field := at("oauth_clients", i)
+		if !apps[r.App] {
+			p.Addf(field+".app", "must name a configured app")
+		}
+		k := [2]string{r.App, r.Plugin}
+		if seenClients[k] {
+			p.Addf(field, "duplicate registration for this app and plugin")
+		}
+		seenClients[k] = true
+		p.Check(field, r.Check())
 	}
 	for i, k := range c.Operators {
 		p.Check(at("operators", i), k.validate())

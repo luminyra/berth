@@ -116,7 +116,7 @@ type Service struct {
 	uninstall writ.Command[UninstallRequest, struct{}]
 	tools     *toolCache
 	// refreshes renews each install's OAuth tokens once at a time.
-	refreshes *conc.Singleflight[string, string]
+	refreshes conc.Singleflight[string, string]
 }
 
 // New returns the service.
@@ -148,7 +148,7 @@ func New(o Options) (*Service, error) {
 	if o.Audit == nil {
 		o.Audit = noAudit{}
 	}
-	s := &Service{o: o, tools: newToolCache(o.ToolsTTL), refreshes: conc.NewSingleflight[string, string](context.Background())}
+	s := &Service{o: o, tools: newToolCache(o.ToolsTTL)}
 	layers := []writ.Layer{writ.Log(o.Logger), writ.Validate(), s.commit()}
 	s.install = writ.NewCommand("plugins.Install", writ.Func[InstallRequest, *plugin.Install](s.handleInstall), layers...)
 	s.update = writ.NewCommand("plugins.UpdateInstall", writ.Func[UpdateRequest, *plugin.Install](s.handleUpdate), layers...)

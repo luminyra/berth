@@ -62,8 +62,11 @@ type Store interface {
 	DeleteCredential(ctx context.Context, installID, name string) error
 
 	SaveAuthState(ctx context.Context, s AuthState) error
-	// TakeAuthState returns a sign-in in progress and forgets it.
+	// TakeAuthState claims a sign-in once, before contacting the provider.
 	TakeAuthState(ctx context.Context, state string) (AuthState, error)
+	// FinishAuthState locks the original installation and consumes the claim
+	// in the same transaction as the token write.
+	FinishAuthState(ctx context.Context, state string, installID string, revision int64) error
 
 	SaveApproval(ctx context.Context, a *plugin.Approval) error
 	// LockApproval reads an approval for update, in a transaction.
@@ -172,26 +175,54 @@ type Inspector interface {
 	Inspect(ctx context.Context, p Package) ([]plugin.Tool, error)
 }
 
+// OAuthTarget identifies which app and plugin requested the sign-in.
+// The app and plugin come from the install, outside the remote manifest.
+type OAuthTarget struct {
+	App, Plugin string
+	Server      *plugin.Server
+}
+
+// OAuthBinding identifies an operator registration without persisting its
+// secret. The resource, client ID and token endpoint travel with the flow.
+type OAuthBinding struct {
+	App    string   `json:"app"`
+	Plugin string   `json:"plugin"`
+	Issuer string   `json:"issuer"`
+	Scopes []string `json:"scopes"`
+}
+
 // OAuth runs remote plugins' OAuth 2.1 sign-ins.
 type OAuth interface {
 	// Begin prepares a sign-in to server and returns the URL to open and
 	// the flow to keep until the callback.
-	Begin(ctx context.Context, server *plugin.Server, redirectURI, state string) (url string, flow []byte, err error)
+	Begin(ctx context.Context, target OAuthTarget, redirectURI, state string) (url string, flow *OAuthFlow, err error)
 	// Exchange trades the callback's code for tokens.
-	Exchange(ctx context.Context, flow []byte, code string) (Token, error)
+	Exchange(ctx context.Context, flow *OAuthFlow, code string) (Token, error)
 	// Refresh renews tokens with their refresh token.
 	Refresh(ctx context.Context, t Token) (Token, error)
 }
 
+// OAuthFlow is what a sign-in keeps until its callback.
+type OAuthFlow struct {
+	Binding      *OAuthBinding `json:"binding,omitempty"`
+	Verifier     string        `json:"verifier"`
+	TokenURL     string        `json:"token_url"`
+	ClientID     string        `json:"client_id"`
+	ClientSecret string        `json:"client_secret,omitempty"`
+	RedirectURI  string        `json:"redirect_uri"`
+	Resource     string        `json:"resource"`
+}
+
 // Token is a sign-in's tokens and what renews them.
 type Token struct {
-	Access       string    `json:"access_token"`
-	Refresh      string    `json:"refresh_token,omitempty"`
-	Expiry       time.Time `json:"expiry,omitzero"`
-	TokenURL     string    `json:"token_url"`
-	ClientID     string    `json:"client_id"`
-	ClientSecret string    `json:"client_secret,omitempty"`
-	Resource     string    `json:"resource,omitempty"`
+	Binding      *OAuthBinding `json:"binding,omitempty"`
+	Access       string        `json:"access_token"`
+	Refresh      string        `json:"refresh_token,omitempty"`
+	Expiry       time.Time     `json:"expiry,omitzero"`
+	TokenURL     string        `json:"token_url"`
+	ClientID     string        `json:"client_id"`
+	ClientSecret string        `json:"client_secret,omitempty"`
+	Resource     string        `json:"resource,omitempty"`
 }
 
 // Notifier tells the app's backend what happened, in the transaction of

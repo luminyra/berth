@@ -230,7 +230,7 @@ func (s *Service) target(ctx context.Context, c Caller, in *plugin.Install, v pl
 	}
 	t := Target{Install: in, Version: &v, Manifest: m, Credentials: creds, Agent: c.Agent}
 	if m.NeedsSignIn() {
-		if t.Token, err = s.token(ctx, in.ID(), sealed); err != nil {
+		if t.Token, err = s.token(ctx, in.ID(), sealed, OAuthTarget{App: c.App, Plugin: in.PluginID, Server: m.Server}); err != nil {
 			return Target{}, err
 		}
 		if t.Token == "" {
