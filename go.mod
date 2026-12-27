@@ -4,7 +4,7 @@ go 1.27.0
 
 require (
 	github.com/jackc/pgx/v5 v5.13.0
-	github.com/luminyra/berth/api v0.1.0
+	github.com/luminyra/berth/api v0.2.0
 	github.com/luminyra/cask v0.8.1
 	github.com/luminyra/cask/casktest v0.1.0
 	github.com/luminyra/codec v0.7.1

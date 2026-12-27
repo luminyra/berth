@@ -48,7 +48,7 @@ func (s *PluginServer) GetPlugin(ctx context.Context, r *pluginv1.GetPluginReque
 	if err != nil {
 		return nil, err
 	}
-	return &pluginv1.GetPluginResponse{Plugin: pluginOf(p), Version: versionOf(v)}, nil
+	return &pluginv1.GetPluginResponse{Plugin: pluginOf(p), Version: versionOf(v), ChecksExpectedVersion: true}, nil
 }
 
 func (s *PluginServer) ListInstalls(ctx context.Context, r *pluginv1.ListInstallsRequest) (*pluginv1.ListInstallsResponse, error) {
@@ -87,7 +87,7 @@ func (s *PluginServer) InstallPlugin(ctx context.Context, r *pluginv1.InstallPlu
 	if r.GetScope() == pluginv1.Scope_SCOPE_ORG {
 		scope = plugin.OrgScope
 	}
-	in, err := s.Plugins.Install(ctx, plugins.InstallRequest{Caller: c, PluginID: r.GetPluginId(), Scope: scope,
+	in, err := s.Plugins.Install(ctx, plugins.InstallRequest{Caller: c, PluginID: r.GetPluginId(), Scope: scope, ExpectedVersion: r.GetExpectedVersion(),
 		Owner: r.GetOrganizationId(), Options: r.GetOptions().AsMap(), Disabled: r.GetDisabled()})
 	if err != nil {
 		return nil, err

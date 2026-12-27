@@ -31,6 +31,8 @@ type InstallRequest struct {
 	Options map[string]any
 	// Disabled installs it switched off.
 	Disabled bool
+	// ExpectedVersion, if set, binds installation to the offer reviewed.
+	ExpectedVersion string
 }
 
 // Validate checks the request.
@@ -115,6 +117,9 @@ func (s *Service) handleInstall(ctx context.Context, r InstallRequest) (*plugin.
 	_, v, err := s.offered(ctx, c.App, r.PluginID)
 	if err != nil {
 		return nil, err
+	}
+	if r.ExpectedVersion != "" && r.ExpectedVersion != v.Version {
+		return nil, errs.Wrap(plugin.ErrConflict, "the offered version changed", errs.Public.Attr("The offered version changed. Review the new version before installing."))
 	}
 	if _, err := s.o.Store.FindInstall(ctx, c.App, plugin.Scope(scope), owner, r.PluginID); err == nil {
 		return nil, errs.Wrap(plugin.ErrConflict, "the plugin is installed already", errs.Public.Attr("The plugin is installed already."))
