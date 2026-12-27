@@ -83,7 +83,7 @@ type Approval struct {
 	Reason  string `json:"reason,omitempty"`
 	// ExpiresAt is set on approval.requested.
 	ExpiresAt time.Time `json:"expires_at,omitzero"`
-	// State is set on approval.decided: done, denied, failed or expired.
+	// State is set on approval.decided: done, denied, cancelled, failed or expired.
 	State     string `json:"state,omitempty"`
 	DecidedBy string `json:"decided_by,omitempty"`
 }

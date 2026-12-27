@@ -12,8 +12,9 @@ type ApprovalState string
 
 // Approval states.
 const (
-	ApprovalPending ApprovalState = "pending"
-	ApprovalDenied  ApprovalState = "denied"
+	ApprovalPending   ApprovalState = "pending"
+	ApprovalDenied    ApprovalState = "denied"
+	ApprovalCancelled ApprovalState = "cancelled"
 	// ApprovalDone: approved and run; the result is kept.
 	ApprovalDone    ApprovalState = "done"
 	ApprovalFailed  ApprovalState = "failed"
@@ -30,8 +31,11 @@ type Approval struct {
 	writ.Root
 	App       string
 	InstallID string
-	PluginID  string
-	Tool      string
+	// InstallRevision pins the plugin version and settings at request time.
+	// Older approvals have no such binding and cannot authorize a new run.
+	InstallRevision int64
+	PluginID        string
+	Tool            string
 	// Endpoint is the MCP endpoint the call came through: "" for the
 	// aggregated one, else the plugin's own.
 	Endpoint string
@@ -95,11 +99,13 @@ func NewApproval(id string, a Approval, args json.RawMessage, now time.Time, ttl
 	return out
 }
 
-// Live reports whether the approval still answers the same call: pending
-// and unexpired, or decided within reuse.
+// Live reports whether the approval still answers the same call. Expiry
+// limits the wait for a decision, never an already claimed run.
 func (a *Approval) Live(now time.Time, reuse time.Duration) bool {
 	switch a.State {
-	case ApprovalPending, ApprovalRunning:
+	case ApprovalRunning:
+		return true
+	case ApprovalPending:
 		return now.Before(a.ExpiresAt)
 	case ApprovalDenied, ApprovalDone, ApprovalFailed:
 		return now.Before(a.DecidedAt.Add(reuse))
@@ -111,24 +117,33 @@ func (a *Approval) Live(now time.Time, reuse time.Duration) bool {
 // ErrDecided when it is no longer pending, and expires it when it is past
 // its time.
 func (a *Approval) Begin(approve bool, by, reason string, now time.Time) error {
+	if approve {
+		return a.claim(ApprovalRunning, by, "", now)
+	}
+	return a.claim(ApprovalDenied, by, reason, now)
+}
+
+// Cancel withdraws an unclaimed call. A fresh request must get a new ticket.
+func (a *Approval) Cancel(now time.Time) error {
+	return a.claim(ApprovalCancelled, a.Caller, "Withdrawn by the requesting machine.", now)
+}
+
+func (a *Approval) claim(next ApprovalState, by, reason string, now time.Time) error {
 	if a.State != ApprovalPending {
 		return ErrDecided
 	}
+	a.DecidedAt = now
 	if !now.Before(a.ExpiresAt) {
 		a.State = ApprovalExpired
-		a.DecidedAt = now
 		a.record(now)
 		return ErrDecided
 	}
+	a.State = next
 	a.DecidedBy = by
-	a.DecidedAt = now
-	if !approve {
-		a.State = ApprovalDenied
+	if next != ApprovalRunning {
 		a.Reason = reason
 		a.record(now)
-		return nil
 	}
-	a.State = ApprovalRunning
 	return nil
 }
 
