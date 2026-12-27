@@ -48,7 +48,9 @@ func TestHostedEvents(t *testing.T) {
 	publish("wrong-owner", "invoice.paid", "someone-else", 0)
 	publish("first", "message.created", user, 1)
 	publish("second", "invoice.paid", user, 1)
-	for deadline := time.Now().Add(25 * time.Second); ; time.Sleep(150 * time.Millisecond) {
+	// Each probe is a real tool call. Poll below the default 120 calls
+	// per minute so even a slow retry cannot exhaust the caller's burst.
+	for deadline := time.Now().Add(25 * time.Second); ; time.Sleep(time.Second) {
 		got := e.callTool("/mcp", token, "signals__attempts", map[string]any{})
 		if got.text() == "first,first,second" {
 			break
