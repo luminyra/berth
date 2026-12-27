@@ -6,8 +6,34 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.3.0, api 0.2.0, sdk 0.3.0] - 2026-12-28
+
+Released as `v0.3.0`, `api/v0.2.0` and `sdk/v0.3.0`.
+
+### Fixed
+
+- Approvals follow the original installation and revision, recheck tool permissions and stay deduplicated while running.
+- Updates respect app version pins. Page grants, remote event destinations and tool discovery recheck current policy and version review.
+- Concurrent imports preserve the published package and its pages. Registry sync respects source removal and trust changes, and accepts event-only packages.
+- Remote MCP responses preserve resource data. A late OAuth callback cannot overwrite a newer sign-in.
+- Sandbox retirement respects outstanding jobs. Commands use the caller's time budget, local writes honor cancellation and the host cleans up job directories.
+- Legacy sandbox tickets can be redeemed once per part across replicas.
+- A late decision now commits the approval's expiry and queues one notice before returning an error. Repeating the decision leaves the record unchanged.
+
+### Added
+
+- The API and SDK expose `checks_expected_version` and `expected_version` to bind installation to a reviewed offer. Older clients can keep requesting the current offer.
+- Machines can read approval receipts and withdraw pending calls. The API now includes the cancelled state. The webhook's existing string field carries `cancelled`.
+- Deck operators can delegate console actions through app-specific Ward roles. Both delegations are off by default.
+- Hosted plugins can subscribe to app events in `berth.events`. Deliveries use the existing queue and retry with a stable event ID.
+- Operator-managed OAuth clients support scoped registrations, path-based discovery and offline access. See the [provider checks](deploy/acceptance.md) for Google, Microsoft Entra, Keycloak and Dex.
+- A [one-time database upgrade](scripts/upgrade-v0.1.0.sql) adds the running approvals index to an existing v0.1.0 database. See the [upgrade instructions](README.md) before starting berth.
+
 ### Changed
 
+- Replicas share call budgets and installed OpenSandbox instances through PostgreSQL. Startup applies migrations 0002 through 0008. Follow the [upgrade notes](README.md#status) before restarting. Use the same settings on all replicas and update all workers before enabling hosted subscriptions.
+- Restricted OpenSandbox cells verify the instance's network policy before each job and receive it through shared memory. Rebuild the [host image](deploy/host.Dockerfile) and enable `dns+nft` before upgrading. Existing externally isolated ticket deployments keep their current transport.
+- OAuth callbacks check the app's current return URLs. Local plugin storage confines file operations to the configured directory.
 - Requires the latest Luminyra releases, among them srv v0.10.0: berth tells systemd when it is ready, after its migrations, if its unit has `Type=notify`, so `tug deploy` takes it.
 - An argument that is not a flag, such as `berth chekc -config berth.toml`, is refused instead of dropped together with every flag after it (conf v0.6.0). Write `-flag=false` rather than `-flag false`.
 - Once ward's key set has expired and ward does not answer, a token whose key is known waits at most a second for the refresh, not ten (seal v0.10.0).
