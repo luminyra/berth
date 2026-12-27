@@ -47,6 +47,7 @@ import (
 	"github.com/luminyra/sl"
 	"github.com/luminyra/srv"
 	"github.com/luminyra/tick"
+	"github.com/luminyra/trans"
 	transclient "github.com/luminyra/trans/client"
 	"github.com/luminyra/trans/rest"
 	"github.com/luminyra/trans/rpc/mw"
@@ -298,8 +299,8 @@ func assemble(ctx context.Context, cfg Config, o Options, base *slog.Logger, onC
 		// A decided approval runs its tool within the call.
 		Deadline:        mw.DeadlineConfig{Default: 90 * time.Second, Max: 2 * time.Minute},
 		Middleware:      rpc.Middleware(auth, logger),
-		Gateway:         rest.Options{ForwardHeaders: ward.GatewayHeaders, AllowCrossOrigin: true},
-		WrapGateway:     func(h http.Handler) http.Handler { return pages.CORS(auth.Console(h)) },
+		Gateway:         gatewayOptions(),
+		WrapGateway:     func(h http.Handler) http.Handler { return pages.CORS(limitGatewayBody(auth.Console(h))) },
 		Handlers:        handlers,
 		Ready:           app.ReadyHandler(),
 		Instrumentation: oteltrans.Instrumentation(ins),
@@ -364,6 +365,30 @@ func assemble(ctx context.Context, cfg Config, o Options, base *slog.Logger, onC
 		}, nil),
 	)
 	return app, nil
+}
+
+// The REST limit applies to the encoded JSON. A 20 MiB package needs
+// 26.67 MiB of Base64 plus metadata. Import checks the decoded size too.
+func gatewayOptions() rest.Options {
+	return rest.Options{ForwardHeaders: ward.GatewayHeaders, AllowCrossOrigin: true, MaxRequestBytes: 27 << 20}
+}
+
+// Keep the gateway's usual 4 MiB limit everywhere except the console's
+// operator-only package upload. Match before Console rewrites the path.
+func limitGatewayBody(next http.Handler) http.Handler {
+	const ordinary = 4 << 20
+	limited := http.MaxBytesHandler(next, ordinary)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && r.URL.Path == "/v1/console/plugins:import" {
+			next.ServeHTTP(w, r)
+			return
+		}
+		if r.ContentLength > ordinary {
+			trans.WriteError(w, r, &http.MaxBytesError{Limit: ordinary})
+			return
+		}
+		limited.ServeHTTP(w, r)
+	})
 }
 
 // migrate brings the schema up to date: berth's tables, the webhook queue's

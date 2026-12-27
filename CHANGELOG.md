@@ -12,6 +12,7 @@ Released as `v0.3.0`, `api/v0.2.0` and `sdk/v0.3.0`.
 
 ### Fixed
 
+- The console import endpoint accepts a 20 MiB package with its Base64 and JSON overhead. Other REST requests keep the 4 MiB limit.
 - Approvals follow the original installation and revision, recheck tool permissions and stay deduplicated while running.
 - Updates respect app version pins. Page grants, remote event destinations and tool discovery recheck current policy and version review.
 - Concurrent imports preserve the published package and its pages. Registry sync respects source removal and trust changes, and accepts event-only packages.
