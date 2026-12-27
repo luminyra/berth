@@ -1,0 +1,9 @@
+{
+  "name": "@berth-test/signals",
+  "version": "1.0.0",
+  "type": "module",
+  "main": "./index.mjs",
+  "berth": {
+    "events": ["message.*", "invoice.paid"]
+  }
+}

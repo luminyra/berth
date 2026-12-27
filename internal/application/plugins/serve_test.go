@@ -36,11 +36,12 @@ type noSeal struct{}
 func (noSeal) Seal(plain, _ string) string           { return plain }
 func (noSeal) Open(sealed, _ string) (string, error) { return sealed, nil }
 
-type echo struct{}
+type echo struct{ calls atomic.Int64 }
 
-func (echo) Tools(context.Context, plugins.Target) ([]plugin.Tool, error) { return nil, nil }
+func (*echo) Tools(context.Context, plugins.Target) ([]plugin.Tool, error) { return nil, nil }
 
-func (echo) Call(_ context.Context, _ plugins.Target, tool string, _ json.RawMessage) (*dock.Result, error) {
+func (e *echo) Call(_ context.Context, _ plugins.Target, tool string, _ json.RawMessage) (*dock.Result, error) {
+	e.calls.Add(1)
 	return dock.TextResult("ran " + tool), nil
 }
 
@@ -49,7 +50,9 @@ type fixture struct {
 	service *plugins.Service
 	store   *persistence.Store
 	queue   *hail.Queue
+	runtime echo
 	reads   atomic.Int64
+	events  atomic.Int64
 }
 
 func newFixture(t testing.TB) *fixture {
@@ -78,9 +81,11 @@ func newFixture(t testing.TB) *fixture {
 		t.Fatal(err)
 	}
 	f.store = persistence.New(db)
+	q := webhooks.Queue{Q: f.queue}
 	f.service, err = plugins.New(plugins.Options{
-		Store: f.store, Blobs: blobs.Dir(t.TempDir()), Sealer: noSeal{}, Runtime: echo{}, IDs: ids.V7{}, Hooks: webhooks.Queue{Q: f.queue},
-		Apps: map[string]plugins.AppPolicy{"app": {Open: true, DefaultPermission: plugin.Allow}}, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Store: f.store, Blobs: blobs.Dir(t.TempDir()), Sealer: noSeal{}, Runtime: &f.runtime, IDs: ids.V7{}, Hooks: q, Notifier: q,
+		HostedEvent: func(context.Context, plugins.Target, json.RawMessage) error { f.events.Add(1); return nil },
+		Apps:        map[string]plugins.AppPolicy{"app": {Open: true, DefaultPermission: plugin.Allow}}, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -88,14 +93,14 @@ func newFixture(t testing.TB) *fixture {
 	return f
 }
 
-// add stores a remote plugin with tools and a hook, and installs it for u1.
+// add stores a hosted plugin with tools and a hook, and installs it for u1.
 func (f *fixture) add(t testing.TB, id string, tools ...string) {
 	t.Helper()
-	m := &plugin.Manifest{ID: id, Name: id, Runtime: plugin.Hosted, Version: "1.0.0", Hooks: &plugin.Hooks{URL: "https://hooks.test/", Events: []string{"message.*"}}}
+	m := &plugin.Manifest{ID: id, Name: id, Runtime: plugin.Hosted, Version: "1.0.0", Events: []string{"message.*"}}
 	for _, name := range tools {
 		m.Tools = append(m.Tools, plugin.Tool{Name: name, Description: "Does " + name, Input: json.RawMessage(`{"type":"object","properties":{"q":{"type":"string","description":"what to do"}}}`)})
 	}
-	if err := f.store.AddVersion(t.Context(), plugin.Version{PluginID: id, Version: m.Version, Review: plugin.Approved, Manifest: m, HookSecret: "x", CreatedAt: time.Now()}); err != nil {
+	if err := f.store.AddVersion(t.Context(), plugin.Version{PluginID: id, Version: m.Version, Review: plugin.Approved, Manifest: m, CreatedAt: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.store.SaveInstall(t.Context(), plugin.NewInstall("i-"+id, "app", plugin.UserScope, "u1", id, m.Version, nil, true, "u1", time.Now())); err != nil {

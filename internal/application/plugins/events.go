@@ -3,6 +3,7 @@ package plugins
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 
@@ -66,15 +67,15 @@ func (s *Service) notify(ctx context.Context, events ...writ.Event) error {
 // AppEvent is something that happened in the app, which its backend
 // publishes for the plugins that take it.
 type AppEvent struct {
-	App  string
-	Type string
+	App  string `json:"app_id"`
+	Type string `json:"type"`
 	// ID identifies it to the plugins, which drop one they had.
-	ID string
+	ID string `json:"id"`
 	// Users are the users it concerns: their installs, and those of Org,
 	// get it.
-	Users []string
-	Org   string
-	Data  json.RawMessage
+	Users []string        `json:"users"`
+	Org   string          `json:"organization_id"`
+	Data  json.RawMessage `json:"data"`
 }
 
 // Validate checks the event.
@@ -87,9 +88,8 @@ func (e AppEvent) Validate() error {
 }
 
 // PublishEvent delivers an app event to the installs that subscribe to
-// it, and returns how many it was queued for. Each delivery is a webhook
-// signed with the plugin's hook secret, queued in one transaction.
-// Hosted plugins take no events yet. It returns the event's ID.
+// it, returning its ID and the number queued. Hosted events and signed
+// webhooks are enqueued in one transaction.
 func (s *Service) PublishEvent(ctx context.Context, e AppEvent) (string, int, error) {
 	if e.ID == "" {
 		e.ID = s.o.IDs.New()
@@ -125,7 +125,10 @@ func (s *Service) publish(ctx context.Context, e AppEvent) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	payload, err := json.Marshal(map[string]any{"id": e.ID, "type": e.Type, "app_id": e.App, "users": e.Users, "organization_id": e.Org, "data": json.RawMessage(orEmpty(e.Data))})
+	if len(e.Data) == 0 {
+		e.Data = nil // An omitted payload is encoded as null.
+	}
+	payload, err := json.Marshal(e)
 	if err != nil {
 		return 0, err
 	}
@@ -138,12 +141,19 @@ func (s *Service) publish(ctx context.Context, e AppEvent) (int, error) {
 		}
 		var deliveries []HookDelivery
 		for _, sv := range list {
-			hooks := sv.version.Manifest.Hooks
-			if hooks == nil || !subscribes(hooks.Events, e.Type) {
+			m := sv.version.Manifest
+			events := m.Events
+			if m.Runtime == plugin.Remote {
+				if m.Hooks == nil {
+					continue
+				}
+				events = m.Hooks.Events
+			}
+			if !subscribes(events, e.Type) {
 				continue
 			}
 			deliveries = append(deliveries, HookDelivery{
-				InstallID: sv.install.ID(), PluginID: sv.install.PluginID, Version: sv.install.Version, URL: hooks.URL, Secret: sv.version.HookSecret,
+				InstallID: sv.install.ID(), Hosted: m.Runtime == plugin.Hosted,
 				Type: e.Type, Payload: payload,
 			})
 		}
@@ -153,11 +163,45 @@ func (s *Service) publish(ctx context.Context, e AppEvent) (int, error) {
 	return n, err
 }
 
-func orEmpty(b json.RawMessage) json.RawMessage {
-	if len(b) == 0 {
-		return json.RawMessage("null")
+// DeliverHosted rechecks the destination on every attempt. Uninstalled,
+// disabled and no-longer-subscribed installs drop their queued events.
+// Only the install ID in the queue selects the cell.
+func (s *Service) DeliverHosted(ctx context.Context, installID string, payload json.RawMessage) error {
+	var e AppEvent
+	if err := json.Unmarshal(payload, &e); err != nil {
+		return err
 	}
-	return b
+	in, err := s.o.Store.Install(ctx, installID)
+	if errors.Is(err, plugin.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	owner := in.Scope == plugin.UserScope && slices.Contains(e.Users, in.Owner) ||
+		in.Scope == plugin.OrgScope && in.Owner == e.Org
+	if !in.Enabled || e.App != in.App || !owner {
+		return nil
+	}
+	list, err := s.served(ctx, in.App, []*plugin.Install{in})
+	if err != nil {
+		return err
+	}
+	if len(list) == 0 {
+		return nil
+	}
+	v := list[0].version
+	if v.Manifest.Runtime != plugin.Hosted || !subscribes(v.Manifest.Events, e.Type) {
+		return nil
+	}
+	if s.o.HostedEvent == nil {
+		return plugin.ErrUnavailable
+	}
+	t, err := s.target(ctx, Caller{App: in.App}, in, v)
+	if err != nil {
+		return err
+	}
+	return s.o.HostedEvent(ctx, t, payload)
 }
 
 // subscribes reports whether events take typ, exactly or by a prefix
@@ -186,11 +230,15 @@ func (s *Service) HookOf(ctx context.Context, installID string) (Hook, error) {
 	if err != nil {
 		return Hook{}, err
 	}
-	v, err := s.o.Store.Version(ctx, in.PluginID, in.Version)
+	sv, err := s.active(ctx, in)
+	if errors.Is(err, plugin.ErrDisabledInstall) || errors.Is(err, plugin.ErrNotAllowed) || errors.Is(err, plugin.ErrNotApproved) {
+		return Hook{}, plugin.ErrNotFound
+	}
 	if err != nil {
 		return Hook{}, err
 	}
-	if !in.Enabled || !v.Installable() || v.Manifest.Hooks == nil || v.HookSecret == "" {
+	v := sv.version
+	if v.Manifest.Runtime != plugin.Remote || v.Manifest.Hooks == nil || v.HookSecret == "" {
 		return Hook{}, plugin.ErrNotFound
 	}
 	secret, err := s.o.Sealer.Open(v.HookSecret, "hook:"+v.Manifest.ID+"@"+v.Manifest.Version)

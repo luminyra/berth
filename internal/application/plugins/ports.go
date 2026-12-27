@@ -217,13 +217,9 @@ type Hooks interface {
 // HookDelivery is one app event for one install.
 type HookDelivery struct {
 	InstallID string
-	PluginID  string
-	Version   string
-	URL       string
-	// Secret is the sealed signing secret of the version.
-	Secret  string
-	Type    string
-	Payload json.RawMessage
+	Hosted    bool
+	Type      string
+	Payload   json.RawMessage
 }
 
 // Audit records what happened, in the transaction of ctx.

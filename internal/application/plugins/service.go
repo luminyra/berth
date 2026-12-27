@@ -5,6 +5,7 @@ package plugins
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"slices"
@@ -77,9 +78,11 @@ type Options struct {
 	OAuth     OAuth
 	Notifier  Notifier
 	Hooks     Hooks
-	Audit     Audit
-	IDs       IDs
-	Pages     PageTokens
+	// HostedEvent hands an app event to the install's isolated cell.
+	HostedEvent func(context.Context, Target, json.RawMessage) error
+	Audit       Audit
+	IDs         IDs
+	Pages       PageTokens
 	// PagesURL is the origin pages are served from, and BridgeURL where
 	// their bridge calls berth.
 	PagesURL, BridgeURL string

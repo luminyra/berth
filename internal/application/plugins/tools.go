@@ -90,6 +90,37 @@ func (s *Service) served(ctx context.Context, app string, installs []*plugin.Ins
 	return out, nil
 }
 
+// permitted checks an app and a reviewed version before a single-install
+// operation. Setup (including OAuth) may run while an install is disabled.
+func (s *Service) permitted(ctx context.Context, in *plugin.Install, version string) (served, error) {
+	policy, err := s.policy(in.App)
+	if err != nil {
+		return served{}, err
+	}
+	a, ok, err := s.o.Store.AppPlugin(ctx, in.App, in.PluginID)
+	if err != nil {
+		return served{}, err
+	}
+	if !policy.allows(a, ok) {
+		return served{}, plugin.ErrNotAllowed
+	}
+	v, err := s.o.Store.Version(ctx, in.PluginID, version)
+	if err != nil {
+		return served{}, err
+	}
+	if !v.Installable() {
+		return served{}, plugin.ErrNotApproved
+	}
+	return served{install: in, version: v, app: a}, nil
+}
+
+func (s *Service) active(ctx context.Context, in *plugin.Install) (served, error) {
+	if !in.Enabled {
+		return served{}, plugin.ErrDisabledInstall
+	}
+	return s.permitted(ctx, in, in.Version)
+}
+
 // entries lists the tools that serve the caller, through the endpoint of
 // pluginID, or the aggregated endpoint when it is empty. A user's own
 // install wins over their organization's.

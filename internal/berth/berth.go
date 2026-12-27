@@ -201,7 +201,7 @@ func assemble(ctx context.Context, cfg Config, o Options, base *slog.Logger, onC
 	}
 	endpoints := appEndpoints(cfg)
 	pagesURL := strings.TrimSuffix(cfg.Pages.PublicURL, "/")
-	service, err := plugins.New(plugins.Options{
+	options := plugins.Options{
 		Store: persistence.New(db), Blobs: store, Sealer: sealer, Fetcher: fetch.HTTP{Client: outbound},
 		Runtime: router, Inspector: inspector, OAuth: oauth.Client{HTTP: outbound, Name: "berth"},
 		Notifier: webhooks.Queue{Q: queue}, Hooks: webhooks.Queue{Q: queue}, Audit: auditLog, IDs: ids.V7{},
@@ -209,7 +209,11 @@ func assemble(ctx context.Context, cfg Config, o Options, base *slog.Logger, onC
 		Limits: limiter, Apps: policies, CallbackURL: public + "/oauth/callback",
 		ApprovalTTL: cfg.Approvals.TTL, ApprovalReuse: cfg.Approvals.Reuse, MaxPackage: cfg.Market.MaxPackage,
 		Version: o.Version, MCPHosts: cfg.HTTP.MCPHosts, Logger: logger,
-	})
+	}
+	if pool != nil {
+		options.HostedEvent = pool.Event
+	}
+	service, err := plugins.New(options)
 	if err != nil {
 		return nil, err
 	}
@@ -220,7 +224,7 @@ func assemble(ctx context.Context, cfg Config, o Options, base *slog.Logger, onC
 			return webhooks.Hook{}, hail.ErrNoEndpoint
 		}
 		return webhooks.Hook{URL: h.URL, Secret: h.Secret, Events: h.Events}, err
-	}}, hail.DispatcherConfig{Logger: logger, Send: (&hail.Sender{Client: webhookClient, UserAgent: "berth"}).Send})
+	}}, hail.DispatcherConfig{Logger: logger, Send: webhooks.Send((&hail.Sender{Client: webhookClient, UserAgent: "berth"}).Send, service.DeliverHosted)})
 	if err != nil {
 		return nil, err
 	}
