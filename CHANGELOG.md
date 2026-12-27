@@ -22,7 +22,7 @@ Released as `v0.3.0`, `api/v0.2.0` and `sdk/v0.3.0`.
 
 ### Added
 
-- The API and SDK expose `checks_expected_version` and `expected_version` to bind installation to a reviewed offer. Older clients can keep requesting the current offer.
+- The API and SDK expose `checks_expected_version` and `expected_version`. Install requests can bind the user's review to a specific offer with `expectedVersion`. A changed offer returns HTTP 409 without installing. Older clients can keep requesting the current offer.
 - Machines can read approval receipts and withdraw pending calls. The API now includes the cancelled state. The webhook's existing string field carries `cancelled`.
 - Deck operators can delegate console actions through app-specific Ward roles. Both delegations are off by default.
 - Hosted plugins can subscribe to app events in `berth.events`. Deliveries use the existing queue and retry with a stable event ID.

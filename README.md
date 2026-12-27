@@ -57,8 +57,11 @@ Import a plugin with the operator's key, then install it as a user:
 ```sh
 curl -s localhost:8080/v1/admin/plugins:import -H "Authorization: Bearer $OPERATOR_KEY" \
   -d "{\"pluginId\":\"calc\",\"tarball\":\"$(base64 < calc-0.1.0.tgz)\",\"approve\":true}"
-curl -s localhost:8080/v1/installs -H "Authorization: Bearer $USER_TOKEN" -d '{"pluginId":"calc","scope":"SCOPE_USER"}'
+curl -s localhost:8080/v1/plugins/calc -H "Authorization: Bearer $USER_TOKEN"
+curl -s localhost:8080/v1/installs -H "Authorization: Bearer $USER_TOKEN" -d '{"pluginId":"calc","scope":"SCOPE_USER","expectedVersion":"0.1.0"}'
 ```
+
+Review the tools and permissions in the plugin response and pass its `version.version` as `expectedVersion`. The server returns HTTP 409 without creating an install if the offer has changed. Read and review the new offer before retrying. Omitting the field keeps the original behavior of installing the current offer. Upgrade all Berth replicas before relying on this check. A server that supports it returns `checksExpectedVersion: true` in the plugin response.
 
 The user's agents, ward machines whose tokens name their owner, then call `calc__eval` at `http://localhost:8080/mcp`.
 
@@ -267,11 +270,11 @@ Three services, over gRPC and HTTP/JSON ([api/proto](api/proto)). HTTP errors ar
 | ListApprovals, DecideApproval | `GET /v1/approvals`, `POST /v1/approvals/{approval_id}:decide` |
 | OpenPage | `POST /v1/installs/{install_id}/pages/{page_id}:open` |
 
-For a reviewed installation, require `checksExpectedVersion: true` in the `GetPlugin` response and send its `version.version` as `expectedVersion` to `InstallPlugin`. If the offer has changed, review the new version before retrying the 409 response. Omitting the field accepts the current offer.
-
 **BridgeService**, for pages (bridge token): `GET`/`PUT /v1/bridge/options` and `POST /v1/bridge/tools/{tool}:call`.
 
 **Machine receipts**. An authenticated Ward machine can read `GET /v1/machine/approvals/{ticket}` for its own aggregate MCP call. It returns the qualified tool name, state and terminal execution result. Polling does not execute the tool. The service verifies the app, machine and owner and rechecks current access before returning a result. The same machine can withdraw a pending call with an empty `POST /v1/machine/approvals/{ticket}:cancel`. Cancellation is idempotent and returns `cancelled`. A later decision cannot execute the withdrawn call. If execution or another decision won the race, the request returns 409 and cannot undo the outcome. Both routes are private to the machine and unavailable through the browser proxy.
+
+**Package uploads**. The operator-only `POST /v1/console/plugins:import` route accepts up to 27 MiB of JSON so a base64-encoded 20 MiB tarball fits. The decoded package still has to fit `market.max_package`. Other REST routes, including `/v1/admin/plugins:import`, keep the 4 MiB request limit.
 
 **Deck console**. Configure Deck's `BERTH_SERVER` with the Berth HTTP upstream and `BERTH_APP` with the matching Ward client. Open `#/berth`. Users manage installs and approvals with their own Ward sessions. Fleet can use that same Berth session to edit per-machine switches.
 
