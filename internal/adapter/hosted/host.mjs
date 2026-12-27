@@ -7,12 +7,14 @@
 // 2026 yetone: how a package's entries and plugin functions are found, the
 // zod to JSON Schema translation, argument parsing and how a result reads.
 //
-// Two modes:
+// Modes:
 //
 //   bun host.mjs serve
 //     One JSON message a line on stdin and stdout. berth → host:
 //     {id, method: "load", params: {dir, options, network}} answers
-//     {id, result: {tools: [{name, description, schema}]}};
+//     {id, result: {tools: [{name, description, schema}], event: boolean}};
+//     {id, method: "event", params: {event, ms}} answers
+//     {id, result: {delivered: true}};
 //     {id, method: "call", params: {name, args, ms, agent}} answers
 //     {id, result: {text, isError}}. A failure of the host itself answers
 //     {id, error: {message}}. Unasked, the host sends {event: "log", level,
@@ -24,6 +26,10 @@
 //     package's URL and integrity, the environment, the options, the
 //     network allowlist and the call), runs it and writes one line, {result}
 //     or {error}, to stdout. Nothing secret is on the command line.
+//
+//   bun host.mjs job-file <path>
+//     A restricted sandbox reads one line of JSON and the raw package
+//     from shared memory. It needs no network route back to berth.
 
 import { createHash } from "node:crypto"
 import fs from "node:fs"
@@ -84,11 +90,10 @@ function readJSON(p) {
 // entries are the files a package's server side loads from, as OpenCode and
 // magpie look for them: exports["./server"], main, exports["."], else an
 // index file.
-function entries(dir) {
+function entries(dir, pkg) {
   const out = []
   const add = (v) => typeof v === "string" && v.trim() && out.push(path.resolve(dir, v.trim()))
   const pick = (x) => (typeof x === "string" ? x : x?.import ?? x?.default)
-  const pkg = readJSON(path.join(dir, "package.json"))
   if (pkg) {
     const ex = pkg.exports && typeof pkg.exports === "object" && !Array.isArray(pkg.exports) ? pkg.exports : undefined
     if (ex) add(pick(ex["./server"]))
@@ -146,6 +151,7 @@ function makeClient() {
 }
 
 let tools = new Map()
+let eventHooks = []
 let workdir = process.cwd()
 
 async function load({ dir, options, network }) {
@@ -172,20 +178,25 @@ async function load({ dir, options, network }) {
     },
   }
   const found = new Map()
-  for (const file of entries(dir)) {
+  const listeners = []
+  const pkg = readJSON(path.join(dir, "package.json"))
+  const subscribed = Array.isArray(pkg?.berth?.events) && pkg.berth.events.length > 0
+  for (const file of entries(dir, pkg)) {
     const mod = await import(pathToFileURL(file).href)
     for (const fn of servers(mod)) {
       const hooks = await fn(input, opts)
+      if (subscribed && typeof hooks?.event === "function") listeners.push(hooks.event.bind(hooks))
       const t = hooks?.tool
       if (!t || typeof t !== "object") continue
       for (const [name, def] of Object.entries(t)) {
         if (TOOL_NAME.test(name) && def && typeof def.execute === "function") found.set(name, def)
       }
     }
-    if (found.size > 0) break
+    if (found.size > 0 || listeners.length > 0) break
   }
   tools = found
-  return { tools: [...found].map(([name, def]) => ({ name, description: String(def.description ?? "").slice(0, 2000), schema: schemaOf(def.args) })) }
+  eventHooks = listeners
+  return { event: listeners.length > 0, tools: [...found].map(([name, def]) => ({ name, description: String(def.description ?? "").slice(0, 2000), schema: schemaOf(def.args) })) }
 }
 
 // ---- schemas ---------------------------------------------------------------
@@ -312,6 +323,18 @@ async function call({ name, args, ms, agent }) {
   }
 }
 
+// Exceptions and timeouts must reach the queue so it can retry the same ID.
+async function deliver({ event, ms }) {
+  if (!eventHooks.length) throw new Error("the plugin has no event hook")
+  const abort = AbortSignal.timeout(ms > 0 ? Math.min(ms, DEFAULT_MS) : DEFAULT_MS)
+  const timeout = new Promise((_, reject) => abort.addEventListener("abort", () => reject(new Error("event timed out")), { once: true }))
+  for (const hook of eventHooks) {
+    abort.throwIfAborted()
+    await Promise.race([Promise.resolve().then(() => hook({ event, abort })), timeout])
+  }
+  return { delivered: true }
+}
+
 // ---- serve -----------------------------------------------------------------
 
 async function serve() {
@@ -337,6 +360,7 @@ async function serve() {
       )
     if (method === "load") await answer(load(params ?? {}))
     else if (method === "call") answer(call(params ?? {}))
+    else if (method === "event") answer(deliver(params ?? {}))
     else if (method === "shutdown") process.exit(0)
     else out({ id, error: { message: `unknown method ${method}` } })
   }
@@ -354,40 +378,79 @@ async function job(url, ticket) {
   }
   const spec = await (await get(url)).json()
   const tgz = Buffer.from(await (await get(new URL(spec.package_url, url).href)).arrayBuffer())
+  return runJob(spec, tgz)
+}
+
+async function fileJob(file) {
+  const fd = fs.openSync(file, "r")
+  let data
+  try {
+    fs.unlinkSync(file)
+    data = fs.readFileSync(fd)
+  } finally {
+    fs.closeSync(fd)
+  }
+  const end = data.indexOf(10)
+  if (end < 0) throw new Error("missing job header")
+  return runJob(JSON.parse(data.toString("utf8", 0, end)), data.subarray(end + 1))
+}
+
+async function runJob(spec, tgz) {
   const digest = "sha512-" + createHash("sha512").update(tgz).digest("base64")
   if (digest !== spec.integrity) throw new Error("the package does not match its integrity")
   const root = path.join(os.tmpdir(), "berth-packages", createHash("sha256").update(spec.integrity).digest("hex"))
   const dir = path.join(root, "package")
   if (!fs.existsSync(path.join(dir, "package.json"))) {
-    fs.mkdirSync(root, { recursive: true })
-    const file = path.join(root, "package.tgz")
-    fs.writeFileSync(file, tgz)
-    const r = spawnSync("tar", ["-xzf", file, "-C", root, "--no-same-owner", "--no-same-permissions"], { stdio: "ignore" })
-    if (r.status !== 0) throw new Error("the package did not unpack")
+    // Two replicas can inspect a new cell together. Publish only a
+    // complete package, never an entry point still being extracted.
+    fs.mkdirSync(path.dirname(root), { recursive: true })
+    const staging = fs.mkdtempSync(root + "-")
+    try {
+      const file = path.join(staging, "package.tgz")
+      fs.writeFileSync(file, tgz)
+      const r = spawnSync("tar", ["-xzf", file, "-C", staging, "--no-same-owner", "--no-same-permissions"], { stdio: "ignore" })
+      if (r.status !== 0) throw new Error("the package did not unpack")
+      fs.unlinkSync(file)
+      try {
+        fs.renameSync(staging, root)
+      } catch (err) {
+        if (!["ENOTEMPTY", "EEXIST"].includes(err.code) || !fs.existsSync(path.join(dir, "package.json"))) throw err
+      }
+    } finally {
+      fs.rmSync(staging, { recursive: true, force: true })
+    }
   }
   for (const [k, v] of Object.entries(spec.env ?? {})) process.env[k] = String(v)
+  const previous = process.cwd()
   workdir = fs.mkdtempSync(path.join(os.tmpdir(), "berth-cell-"))
-  process.chdir(workdir)
-  const loaded = await load({ dir, options: spec.options, network: spec.network })
-  if (spec.inspect) return loaded
-  return call({ name: spec.tool, args: spec.args, ms: spec.ms, agent: spec.agent })
+  try {
+    process.chdir(workdir)
+    const loaded = await load({ dir, options: spec.options, network: spec.network })
+    if (spec.inspect) return loaded
+    if (spec.event) return await deliver(spec)
+    return await call({ name: spec.tool, args: spec.args, ms: spec.ms, agent: spec.agent })
+  } finally {
+    process.chdir(previous)
+    fs.rmSync(workdir, { recursive: true, force: true })
+  }
 }
 
 const [mode, ...rest] = process.argv.slice(2)
 if (mode === "serve") {
   serve()
-} else if (mode === "job") {
+} else if (mode === "job" || mode === "job-file") {
   const logs = []
   logSink = (level, message) => logs.length < 50 && logs.push({ level, message })
   console.log = (...a) => log("info", ...a)
   console.info = console.log
   console.warn = (...a) => log("warn", ...a)
   console.error = (...a) => log("error", ...a)
-  job(rest[0], rest[1]).then(
+  const result = mode === "job-file" ? fileJob(rest[0]) : job(rest[0], rest[1])
+  result.then(
     (result) => process.stdout.write(JSON.stringify({ result, logs }) + "\n"),
     (e) => process.stdout.write(JSON.stringify({ error: { message: String(e?.message ?? e).slice(0, 8000) }, logs }) + "\n"),
   ).finally(() => process.exit(0))
 } else {
-  process.stderr.write("usage: host.mjs serve | job <url> <ticket>\n")
+  process.stderr.write("usage: host.mjs serve | job <url> <ticket> | job-file <path>\n")
   process.exit(2)
 }

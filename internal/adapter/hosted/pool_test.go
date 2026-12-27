@@ -27,6 +27,8 @@ type fakeCell struct {
 
 func (c *fakeCell) Tools() []plugin.Tool { return nil }
 
+func (c *fakeCell) Event(context.Context, json.RawMessage) error { return nil }
+
 func (c *fakeCell) Call(ctx context.Context, _ string, _ json.RawMessage, _ string) (*dock.Result, error) {
 	if c.closed.Load() {
 		return nil, context.Canceled
@@ -68,8 +70,15 @@ func (l *fakeLauncher) Launch(ctx context.Context, s hosted.Spec) (hosted.Cell, 
 	return c, nil
 }
 
+func closePool(t *testing.T, pool *hosted.Pool) {
+	t.Helper()
+	if err := pool.Close(); err != nil {
+		t.Error(err)
+	}
+}
+
 func fakeTarget(stamp string) plugins.Target {
-	return target(nil, plugins.Package{}, stamp)
+	return target(plugins.Package{}, stamp)
 }
 
 // A cell whose stamp changes while a call uses it keeps running until the
@@ -85,7 +94,7 @@ func TestPoolKeepsCellsInUse(t *testing.T) {
 			return &fakeCell{stamp: s.Stamp}
 		}}
 		pool := hosted.NewPool(l, hosted.PoolConfig{})
-		defer pool.Close()
+		defer closePool(t, pool)
 
 		done := make(chan *dock.Result)
 		go func() {

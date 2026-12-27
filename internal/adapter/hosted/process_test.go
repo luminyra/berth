@@ -30,7 +30,7 @@ func calcPackage(t *testing.T) plugins.Package {
 func TestInspectCalc(t *testing.T) {
 	needBun(t)
 	pool := hosted.NewPool(hosted.NewProcesses(hosted.ProcessConfig{Dir: t.TempDir()}), hosted.PoolConfig{})
-	defer pool.Close()
+	defer closePool(t, pool)
 	tools, err := pool.Inspect(t.Context(), calcPackage(t))
 	if err != nil {
 		t.Fatal(err)
@@ -47,7 +47,7 @@ func TestInspectCalc(t *testing.T) {
 	}
 }
 
-func target(t *testing.T, pkg plugins.Package, stamp string) plugins.Target {
+func target(pkg plugins.Package, stamp string) plugins.Target {
 	in := &plugin.Install{Root: writ.NewRoot("install-1"), PluginID: "calc", Version: "0.1.0", Options: map[string]any{}}
 	m := &plugin.Manifest{ID: "calc", Runtime: plugin.Hosted}
 	return plugins.Target{Install: in, Manifest: m, Stamp: stamp, Package: func(context.Context) (plugins.Package, error) { return pkg, nil }}
@@ -56,20 +56,20 @@ func target(t *testing.T, pkg plugins.Package, stamp string) plugins.Target {
 func TestCallCalc(t *testing.T) {
 	needBun(t)
 	pool := hosted.NewPool(hosted.NewProcesses(hosted.ProcessConfig{Dir: t.TempDir()}), hosted.PoolConfig{Idle: time.Millisecond})
-	defer pool.Close()
+	defer closePool(t, pool)
 	pkg := calcPackage(t)
-	res, err := pool.Call(t.Context(), target(t, pkg, "a"), "eval", json.RawMessage(`{"expression":"0.1+0.2"}`))
+	res, err := pool.Call(t.Context(), target(pkg, "a"), "eval", json.RawMessage(`{"expression":"0.1+0.2"}`))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if res.IsError || !strings.Contains(res.Content[0].Text, "3/10") {
 		t.Fatalf("result = %+v", res)
 	}
-	res, err = pool.Call(t.Context(), target(t, pkg, "a"), "eval", json.RawMessage(`{"expression":"1/"}`))
+	res, err = pool.Call(t.Context(), target(pkg, "a"), "eval", json.RawMessage(`{"expression":"1/"}`))
 	if err != nil || !res.IsError {
 		t.Fatalf("bad expression: %+v, %v", res, err)
 	}
-	res, err = pool.Call(t.Context(), target(t, pkg, "b"), "nope", nil)
+	res, err = pool.Call(t.Context(), target(pkg, "b"), "nope", nil)
 	if err != nil || !res.IsError {
 		t.Fatalf("unknown tool: %+v, %v", res, err)
 	}

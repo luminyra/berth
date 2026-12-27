@@ -71,6 +71,35 @@ func TestLoad(t *testing.T) {
 	}
 }
 
+func TestIsleDelivery(t *testing.T) {
+	data := valid(t) + `
+[hosted]
+runtime = "isle"
+[hosted.isle]
+origin = "https://sandbox.test"
+api_key = "fixture"
+image = "berth-host:test"
+`
+	cfg, err := load(t, data)
+	if err != nil || cfg.Hosted.Isle.usesTickets() {
+		t.Fatalf("restricted delivery without a cell URL: %v", err)
+	}
+	if _, err := load(t, data+"[internal]\ndisabled = true\n"); err != nil {
+		t.Fatalf("restricted cells need no callback listener: %v", err)
+	}
+	data += "network = \"-\"\n"
+	if _, err := load(t, data); err == nil || !strings.Contains(err.Error(), "cell_url") {
+		t.Fatalf("ticket delivery without a cell URL: %v", err)
+	}
+	cfg, err = load(t, data+"cell_url = \"http://berth:9100/cell\"\n")
+	if err != nil || !cfg.Hosted.Isle.usesTickets() {
+		t.Fatalf("ticket delivery with a cell URL: %v", err)
+	}
+	if _, err := load(t, data+"cell_url = \"http://berth:9100/cell\"\n[internal]\ndisabled = true\n"); err == nil || !strings.Contains(err.Error(), "internal.disabled") {
+		t.Fatalf("ticket delivery without a listener: %v", err)
+	}
+}
+
 func TestDisabledWebhook(t *testing.T) {
 	// A webhook not enabled is not checked, so a half-filled one loads, and
 	// nothing is sent to it.

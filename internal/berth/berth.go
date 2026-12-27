@@ -87,7 +87,7 @@ func Run(ctx context.Context, args []string, o Options) (err error) {
 			err = errors.Join(err, closer(ctx))
 		}
 	}()
-	app, err := assemble(cfg, o, base, func(fn func(context.Context) error) { closers = append(closers, fn) })
+	app, err := assemble(ctx, cfg, o, base, func(fn func(context.Context) error) { closers = append(closers, fn) })
 	if err != nil {
 		return err
 	}
@@ -96,10 +96,10 @@ func Run(ctx context.Context, args []string, o Options) (err error) {
 
 // assemble builds the process. onClose collects what to release after it
 // ran.
-func assemble(cfg Config, o Options, base *slog.Logger, onClose func(func(context.Context) error)) (*srv.App, error) {
+func assemble(ctx context.Context, cfg Config, o Options, base *slog.Logger, onClose func(func(context.Context) error)) (*srv.App, error) {
 	tc := cfg.Telemetry
 	tc.Prometheus = tc.Prometheus || !cfg.Internal.Disabled
-	ins, err := telemetry.Setup(context.Background(), tc, telemetry.WithService("berth", o.Version), telemetry.WithErrorLogger(base))
+	ins, err := telemetry.Setup(ctx, tc, telemetry.WithService("berth", o.Version), telemetry.WithErrorLogger(base))
 	if err != nil {
 		return nil, fmt.Errorf("telemetry: %w", err)
 	}
@@ -169,7 +169,7 @@ func assemble(cfg Config, o Options, base *slog.Logger, onClose func(func(contex
 		return nil, srv.UsageError(fmt.Errorf("limits: %w", err))
 	}
 
-	pool, tickets, err := hostedRuntime(cfg, logger)
+	pool, tickets, err := hostedRuntime(cfg, logger, db, keyring)
 	if err != nil {
 		return nil, err
 	}
@@ -362,7 +362,7 @@ func assemble(cfg Config, o Options, base *slog.Logger, onClose func(func(contex
 // migrate brings the schema up to date: berth's tables, the webhook queue's
 // and the audit trail's.
 func migrate(ctx context.Context, db *cask.DB, queue *hail.Queue, audit *wake.SQL) error {
-	if err := db.Migrate(ctx, migrations.FS); err != nil {
+	if err := migrations.Apply(ctx, db); err != nil {
 		return err
 	}
 	if err := queue.CreateTables(ctx); err != nil {
@@ -373,7 +373,7 @@ func migrate(ctx context.Context, db *cask.DB, queue *hail.Queue, audit *wake.SQ
 
 // hostedRuntime returns the pool of hosted cells, and the tickets of isle
 // cells' jobs, or nil when hosted plugins are off.
-func hostedRuntime(cfg Config, logger *slog.Logger) (*hosted.Pool, *hosted.Tickets, error) {
+func hostedRuntime(cfg Config, logger *slog.Logger, db *cask.DB, keys *safe.Keyring) (*hosted.Pool, *hosted.Tickets, error) {
 	h := cfg.Hosted
 	pc := hosted.PoolConfig{MaxCells: h.MaxCells, Idle: h.Idle, Logger: logger}
 	switch h.Runtime {
@@ -385,9 +385,12 @@ func hostedRuntime(cfg Config, logger *slog.Logger) (*hosted.Pool, *hosted.Ticke
 		if err != nil {
 			return nil, nil, fmt.Errorf("hosted: %w", err)
 		}
-		tickets := hosted.NewTickets(2 * time.Minute)
+		var tickets *hosted.Tickets
+		if h.Isle.usesTickets() {
+			tickets = hosted.NewSharedTickets(db.Pool(), keys)
+		}
 		launcher, err := hosted.NewIsle(hosted.IsleConfig{
-			Provider: provider, Executor: provider, Template: h.Isle.Template, Image: h.Isle.Image,
+			Shared: hosted.NewSharedCells(db.Pool(), pc), Provider: provider, Executor: hosted.Commands{Provider: provider}, Template: h.Isle.Template, Image: h.Isle.Image,
 			CPU: h.Isle.CPU, MemoryMiB: h.Isle.MemoryMiB, Network: h.Isle.Network, CellURL: h.Isle.CellURL,
 			Tickets: tickets, Logger: logger,
 		})

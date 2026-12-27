@@ -1,6 +1,7 @@
 package hosted
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -8,10 +9,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
-	"net/http"
 	"strings"
-	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/luminyra/berth/internal/domain/plugin"
@@ -22,6 +23,7 @@ import (
 // IsleConfig configures cells in isle sandboxes.
 type IsleConfig struct {
 	Provider isle.Provider
+	Shared   *SharedCells
 	Executor isle.Executor
 	// Template and Image are the sandbox's: an image with Bun and berth's
 	// host at HostPath, and no secrets.
@@ -46,17 +48,23 @@ type IsleConfig struct {
 	Logger  *slog.Logger
 }
 
-// Isle launches cells in isle sandboxes, one sandbox per install. Each
-// call runs `bun host.mjs job <url> <ticket>` in the sandbox: the host
-// fetches its job, the package, credentials and call, from berth's cell
-// API with a one-time ticket, so no secret is in the image, the sandbox's
-// labels or the command.
-type Isle struct{ cfg IsleConfig }
+// A restricted cell can receive jobs without network access to berth.
+type restrictedProvider interface {
+	isle.EgressChecker
+	isle.Files
+}
+
+// Isle launches one sandbox per install. Providers with per-instance
+// policies receive jobs over their file API. Other providers use tickets.
+type Isle struct {
+	cfg        IsleConfig
+	restricted restrictedProvider
+}
 
 // NewIsle returns a launcher of isle cells.
 func NewIsle(cfg IsleConfig) (*Isle, error) {
-	if cfg.Provider == nil || cfg.Executor == nil || cfg.Tickets == nil || cfg.CellURL == "" || cfg.Image == "" || cfg.Template == "" {
-		return nil, errors.New("hosted: isle cells need a provider, an executor, tickets, a cell URL, a template and an image")
+	if cfg.Provider == nil || cfg.Executor == nil || cfg.Image == "" || cfg.Template == "" {
+		return nil, errors.New("hosted: isle cells need a provider, an executor, a template and an image")
 	}
 	if cfg.Lifetime <= 0 {
 		cfg.Lifetime = time.Hour
@@ -82,53 +90,106 @@ func NewIsle(cfg IsleConfig) (*Isle, error) {
 	if cfg.Logger == nil {
 		cfg.Logger = slog.Default()
 	}
-	return &Isle{cfg: cfg}, nil
+	l := &Isle{cfg: cfg}
+	if cfg.Network == "restricted" {
+		l.restricted, _ = cfg.Provider.(restrictedProvider)
+	}
+	if l.restricted == nil && (cfg.Tickets == nil || cfg.CellURL == "") {
+		return nil, errors.New("hosted: ticket delivery needs tickets and a cell URL")
+	}
+	return l, nil
 }
 
 // Launch creates the install's sandbox, or finds the one a lost response
 // left, and loads the package in it once to list its tools.
 func (l *Isle) Launch(ctx context.Context, s Spec) (Cell, error) {
-	sum := sha256.Sum256([]byte(s.Key + "\x00" + s.Stamp))
-	request := "berth-" + hex.EncodeToString(sum[:20])
-	inst, err := l.cfg.Provider.FindByRequest(ctx, request)
-	if errors.Is(err, isle.ErrMissing) {
-		inst, err = l.cfg.Provider.Create(ctx, isle.Spec{
-			Request: request, Template: l.cfg.Template, Image: l.cfg.Image, CPU: l.cfg.CPU, MemoryMiB: l.cfg.MemoryMiB,
-			Expires: time.Now().Add(l.cfg.Lifetime), Require: isle.Capabilities{Commands: true, Network: l.cfg.Network},
-		})
+	sum := sha256.Sum256([]byte(strings.Join([]string{s.Key, s.Stamp, l.cfg.Image, l.cfg.Template, l.cfg.Network}, "\x00")))
+	key := "berth-" + hex.EncodeToString(sum[:20])
+	spec := l.sandbox(s, key, time.Now().Add(l.cfg.Lifetime))
+	c := &isleCell{l: l, spec: s, expires: spec.Expires, policy: spec.Egress}
+	if l.cfg.Shared != nil && s.Key != "inspect" {
+		c.key = key
+	} else {
+		// Inspections have no installed owner. Never let two temporary
+		// inspections of the same package delete each other's instance.
+		if s.Key == "inspect" {
+			spec.Request = "inspect-" + rand.Text()
+		}
+		inst, err := l.start(ctx, spec)
+		if err != nil {
+			return nil, err
+		}
+		c.id = inst.ID
 	}
-	if err != nil {
-		return nil, fmt.Errorf("sandbox: %w", err)
-	}
-	c := &isleCell{l: l, id: inst.ID, spec: s, expires: time.Now().Add(l.cfg.Lifetime)}
 	raw, err := c.run(ctx, Job{Inspect: true})
 	if err != nil {
-		_ = c.Close()
-		return nil, err
+		return nil, errors.Join(err, c.close(ctx))
 	}
-	var loaded struct {
-		Tools []hostTool `json:"tools"`
+	c.tools, err = loadedTools(raw, s.Package.RequireEvents)
+	if err != nil {
+		return nil, errors.Join(err, c.close(ctx))
 	}
-	if err := json.Unmarshal(raw, &loaded); err != nil {
-		_ = c.Close()
-		return nil, err
-	}
-	c.tools = toolsOf(loaded.Tools)
 	return c, nil
 }
 
+func (l *Isle) sandbox(s Spec, request string, expires time.Time) isle.Spec {
+	spec := isle.Spec{
+		Request: request, Template: l.cfg.Template, Image: l.cfg.Image, CPU: l.cfg.CPU, MemoryMiB: l.cfg.MemoryMiB,
+		Expires: expires, Require: isle.Capabilities{Commands: true, Network: l.cfg.Network},
+	}
+	if l.restricted != nil {
+		spec.Require = isle.Capabilities{Commands: true, Files: true, Egress: true}
+		spec.Egress = &isle.Egress{Allow: s.Network, Deny: isle.Internal()}
+	}
+	return spec
+}
+
+func (l *Isle) start(ctx context.Context, spec isle.Spec) (isle.Instance, error) {
+	inst, err := l.cfg.Provider.FindByRequest(ctx, spec.Request)
+	if errors.Is(err, isle.ErrMissing) {
+		inst, err = l.cfg.Provider.Create(ctx, spec)
+	}
+	if err != nil {
+		return isle.Instance{}, fmt.Errorf("sandbox: %w", err)
+	}
+	// OpenSandbox may return an instance before the agent and sidecar
+	// accept requests. Poll only a read, never an upload or a command.
+	if l.restricted != nil {
+		ready, cancel := context.WithTimeout(ctx, 12*time.Second)
+		defer cancel()
+		for {
+			_, err := l.restricted.List(ready, inst.ID, "/dev/shm")
+			if err == nil {
+				break
+			}
+			select {
+			case <-ready.Done():
+				cleanup, stop := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+				defer stop()
+				return isle.Instance{}, errors.Join(fmt.Errorf("sandbox not ready: %w", err), l.remove(cleanup, inst.ID))
+			case <-time.After(150 * time.Millisecond):
+			}
+		}
+	}
+	return inst, nil
+}
+
 type isleCell struct {
+	key     string // shared handle, resolved anew for each job
 	l       *Isle
 	id      string
 	spec    Spec
+	policy  *isle.Egress
 	tools   []plugin.Tool
 	expires time.Time
-	closed  sync.Once
+	closed  atomic.Bool
 }
 
 func (c *isleCell) Tools() []plugin.Tool { return c.tools }
 
-func (c *isleCell) Alive() bool { return time.Until(c.expires) > HostTimeout+time.Minute }
+func (c *isleCell) Alive() bool {
+	return !c.closed.Load() && time.Until(c.expires) > HostTimeout+time.Minute
+}
 
 func (c *isleCell) Call(ctx context.Context, tool string, args json.RawMessage, agent string) (*dock.Result, error) {
 	ms := HostTimeout.Milliseconds()
@@ -146,14 +207,79 @@ func (c *isleCell) Call(ctx context.Context, tool string, args json.RawMessage, 
 	return r.dock(), nil
 }
 
+// execute verifies the live policy before handing over any credentials,
+// including on a recovered instance. Never retry a failed command.
+func (c *isleCell) execute(ctx context.Context, j Job) (string, error) {
+	if c.closed.Load() {
+		return "", isle.ErrMissing
+	}
+	cmd := quote(c.l.cfg.Bun) + " " + quote(c.l.cfg.HostPath)
+	if p := c.l.restricted; p != nil {
+		if err := p.CheckEgress(ctx, c.id, *c.policy); err != nil {
+			// A cancelled policy read proves nothing about the sandbox.
+			// Reject this job and verify the policy again on the next one.
+			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+				return "", err
+			}
+			return "", errors.Join(err, c.close(ctx))
+		}
+		header, err := json.Marshal(j.payload())
+		if err != nil {
+			return "", err
+		}
+		file := "/dev/shm/berth-" + rand.Text()
+		body := io.MultiReader(bytes.NewReader(append(header, '\n')), bytes.NewReader(j.Spec.Package.Tarball))
+		err = p.Upload(ctx, c.id, file, body)
+		if err == nil {
+			var out string
+			out, err = c.l.cfg.Executor.Exec(ctx, c.id, cmd+" job-file "+quote(file))
+			if err == nil {
+				return out, nil // the host unlinks the job before loading the plugin
+			}
+		}
+		// An interrupted upload or failed launch can leave a partial job.
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		if removeErr := p.Remove(cleanup, c.id, file); removeErr != nil && !errors.Is(removeErr, isle.ErrMissing) {
+			return "", errors.Join(err, removeErr, c.close(ctx))
+		}
+		return "", err
+	}
+	ticket, err := c.l.cfg.Tickets.Issue(ctx, j)
+	if err != nil {
+		return "", err
+	}
+	defer func() {
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+		defer cancel()
+		if err := c.l.cfg.Tickets.revoke(cleanup, ticket); err != nil {
+			c.l.cfg.Logger.Warn("revoke sandbox ticket", "error", err)
+		}
+	}()
+	url := strings.TrimSuffix(c.l.cfg.CellURL, "/") + "/jobs/" + ticket
+	return c.l.cfg.Executor.Exec(ctx, c.id, cmd+" job "+quote(url)+" "+quote(ticket))
+}
+
 // run hands a job to the sandbox and returns the host's result.
 func (c *isleCell) run(ctx context.Context, j Job) (json.RawMessage, error) {
+	if c.key != "" {
+		if c.closed.Load() {
+			return nil, isle.ErrMissing
+		}
+		return c.sharedRun(ctx, j)
+	}
+	return c.runBound(ctx, j)
+}
+
+// runBound uses an instance owned by this handle or reserved for this job.
+func (c *isleCell) runBound(ctx context.Context, j Job) (json.RawMessage, error) {
 	j.Spec = c.spec
-	ticket := c.l.cfg.Tickets.Issue(j)
-	cmd := strings.Join([]string{c.l.cfg.Bun, quote(c.l.cfg.HostPath), "job", quote(strings.TrimSuffix(c.l.cfg.CellURL, "/") + "/jobs/" + ticket), quote(ticket)}, " ")
-	stdout, err := c.l.cfg.Executor.Exec(ctx, c.id, cmd)
-	c.l.cfg.Tickets.Revoke(ticket)
+	stdout, err := c.execute(ctx, j)
 	if err != nil {
+		if errors.Is(err, isle.ErrMissing) {
+			// A later call may launch a replacement. Do not replay this job.
+			c.closed.Store(true)
+		}
 		return nil, fmt.Errorf("sandbox command: %w", err)
 	}
 	line := strings.TrimSpace(stdout)
@@ -178,16 +304,16 @@ func (c *isleCell) run(ctx context.Context, j Job) (json.RawMessage, error) {
 }
 
 func (c *isleCell) Close() error {
-	var err error
-	c.closed.Do(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-		err = c.l.cfg.Provider.Delete(ctx, c.id)
-		if errors.Is(err, isle.ErrMissing) {
-			err = nil
-		}
-	})
-	return err
+	return c.close(context.Background())
+}
+
+func (c *isleCell) close(ctx context.Context) error {
+	if c.closed.Swap(true) || c.key != "" {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	defer cancel()
+	return c.l.remove(ctx, c.id)
 }
 
 // quote quotes s for a POSIX shell.
@@ -197,117 +323,19 @@ func quote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + 
 type Job struct {
 	Spec    Spec
 	Inspect bool
+	Event   json.RawMessage
 	Tool    string
 	Args    json.RawMessage
 	MS      int64
 	Agent   string
 }
 
-// Tickets are the one-time tickets with which sandboxes fetch their jobs.
-// They live in the memory of the berth replica that issued them, which is
-// the one that waits for the command's answer.
-type Tickets struct {
-	ttl time.Duration
-	mu  sync.Mutex
-	m   map[string]*ticket
-}
-
-type ticket struct {
-	job     Job
-	expires time.Time
-	spec    bool // the job was fetched
-	tarball bool // the package was fetched
-}
-
-// NewTickets returns a ticket store whose tickets live for ttl, at most.
-func NewTickets(ttl time.Duration) *Tickets {
-	if ttl <= 0 {
-		ttl = 2 * time.Minute
+func (j Job) payload() map[string]any {
+	return map[string]any{
+		"integrity": j.Spec.Package.Integrity, "env": nonNilMap(j.Spec.Env),
+		"options": j.Spec.Options, "network": j.Spec.Network, "inspect": j.Inspect,
+		"tool": j.Tool, "args": j.Args, "ms": j.MS, "agent": j.Agent, "event": j.Event,
 	}
-	return &Tickets{ttl: ttl, m: map[string]*ticket{}}
-}
-
-// Issue returns a new ticket for j.
-func (t *Tickets) Issue(j Job) string {
-	id := rand.Text() + rand.Text()
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	now := time.Now()
-	for k, v := range t.m {
-		if now.After(v.expires) {
-			delete(t.m, k)
-		}
-	}
-	t.m[id] = &ticket{job: j, expires: now.Add(t.ttl)}
-	return id
-}
-
-// Revoke ends a ticket.
-func (t *Tickets) Revoke(id string) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	delete(t.m, id)
-}
-
-// take returns a ticket's job for the part asked, once.
-func (t *Tickets) take(id string, tarball bool) (Job, bool) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	v, ok := t.m[id]
-	if !ok || time.Now().After(v.expires) {
-		return Job{}, false
-	}
-	if tarball {
-		if v.tarball || !v.spec {
-			return Job{}, false
-		}
-		v.tarball = true
-	} else {
-		if v.spec {
-			return Job{}, false
-		}
-		v.spec = true
-	}
-	return v.job, true
-}
-
-// Handler serves the cell API under prefix: GET {prefix}/jobs/{ticket} is
-// a job, GET {prefix}/jobs/{ticket}/package its tarball, each once. The
-// ticket is the only credential: it is random, lives two minutes at most
-// and is spent on use. (The host also sends it as a bearer token, which
-// adds nothing, so it is not checked.) Serve it where only sandboxes
-// reach, apart from berth's metrics and probes.
-func (t *Tickets) Handler(prefix string) http.Handler {
-	prefix = strings.TrimSuffix(prefix, "/")
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET "+prefix+"/jobs/{ticket}", func(w http.ResponseWriter, r *http.Request) {
-		id := r.PathValue("ticket")
-		j, ok := t.take(id, false)
-		if !ok {
-			http.Error(w, "no such job", http.StatusNotFound)
-			return
-		}
-		s := j.Spec
-		body := map[string]any{
-			"package_url": id + "/package", "integrity": s.Package.Integrity, "env": nonNilMap(s.Env),
-			"options": s.Options, "network": s.Network, "inspect": j.Inspect, "tool": j.Tool, "args": j.Args,
-			"ms": j.MS, "agent": j.Agent,
-		}
-		w.Header().Set("Content-Type", "application/json")
-		w.Header().Set("Cache-Control", "no-store")
-		_ = json.NewEncoder(w).Encode(body)
-	})
-	mux.HandleFunc("GET "+prefix+"/jobs/{ticket}/package", func(w http.ResponseWriter, r *http.Request) {
-		j, ok := t.take(r.PathValue("ticket"), true)
-		if !ok {
-			http.Error(w, "no such package", http.StatusNotFound)
-			return
-		}
-		w.Header().Set("Content-Type", "application/gzip")
-		w.Header().Set("Cache-Control", "no-store")
-		_, _ = w.Write(j.Spec.Package.Tarball)
-	})
-	return mux
 }
 
 func nonNilMap(m map[string]string) map[string]string {

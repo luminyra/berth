@@ -1,7 +1,7 @@
 # The image of isle sandboxes that run hosted plugins: Bun and berth's
-# plugin host, and nothing else. It holds no secret: each call's package,
-# credentials and arguments come from berth's cell API with a one-time
-# ticket. Build it from the berth directory:
+# plugin host, and nothing else. It holds no secret. Restricted cells
+# receive each job in /dev/shm, other cells use one-time HTTP tickets.
+# Build it from the berth directory:
 #
 #	docker build -f deploy/host.Dockerfile -t berth-host:dev .
 #

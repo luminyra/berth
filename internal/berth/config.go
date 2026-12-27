@@ -223,6 +223,10 @@ type IsleConfig struct {
 	CellAddr string `toml:"cell_addr" env:"CELL_ADDR"`
 }
 
+func (c IsleConfig) usesTickets() bool {
+	return c.Network != "" && c.Network != "restricted"
+}
+
 // Network is what berth may reach for plugins: registries, packages,
 // remote servers and sign-ins.
 type Network struct {
@@ -362,7 +366,7 @@ func (c *Config) Validate() error {
 	p.Check("secrets", c.Secrets.validate())
 	p.Check("storage", c.Storage.validate())
 	p.Check("hosted", c.Hosted.validate())
-	if c.Hosted.Runtime == "isle" && c.Internal.Disabled && c.Hosted.Isle.CellAddr == "" {
+	if c.Hosted.Runtime == "isle" && c.Hosted.Isle.usesTickets() && c.Internal.Disabled && c.Hosted.Isle.CellAddr == "" {
 		p.Addf("internal.disabled", "isle cells fetch their jobs from the internal listener unless hosted.isle.cell_addr is set")
 	}
 	p.Check("limits", c.Limits.validate())
@@ -505,8 +509,11 @@ func (h Hosted) validate() error {
 		if h.Isle.Provider != "opensandbox" {
 			p.Addf("isle.provider", "must be opensandbox")
 		}
-		if h.Isle.Origin == "" || h.Isle.APIKey == "" || h.Isle.Image == "" || h.Isle.CellURL == "" {
-			p.Addf("isle", "needs origin, api_key, image and cell_url")
+		if h.Isle.Origin == "" || h.Isle.APIKey == "" || h.Isle.Image == "" {
+			p.Addf("isle", "needs origin, api_key and image")
+		}
+		if h.Isle.usesTickets() && h.Isle.CellURL == "" {
+			p.Addf("isle.cell_url", "required for ticket delivery")
 		}
 	default:
 		p.Addf("runtime", "must be isle, process or off")

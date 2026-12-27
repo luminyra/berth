@@ -53,6 +53,8 @@ type Cell interface {
 	Tools() []plugin.Tool
 	// Call runs a tool, args being a JSON object.
 	Call(ctx context.Context, tool string, args json.RawMessage, agent string) (*dock.Result, error)
+	// Event runs the install's event hook.
+	Event(ctx context.Context, event json.RawMessage) error
 	// Alive reports whether the cell can still take calls.
 	Alive() bool
 	Close() error
@@ -152,6 +154,11 @@ var _ plugins.Inspector = (*Pool)(nil)
 
 // NewPool returns a pool of cells on launcher.
 func NewPool(launcher Launcher, cfg PoolConfig) *Pool {
+	cfg.defaults()
+	return &Pool{launcher: launcher, cfg: cfg, cells: map[string]*slot{}}
+}
+
+func (cfg *PoolConfig) defaults() {
 	if cfg.MaxCells <= 0 {
 		cfg.MaxCells = 200
 	}
@@ -161,7 +168,6 @@ func NewPool(launcher Launcher, cfg PoolConfig) *Pool {
 	if cfg.Logger == nil {
 		cfg.Logger = slog.Default()
 	}
-	return &Pool{launcher: launcher, cfg: cfg, cells: map[string]*slot{}}
 }
 
 // Inspect loads a package without credentials or options and lists its
@@ -171,8 +177,7 @@ func (p *Pool) Inspect(ctx context.Context, pkg plugins.Package) ([]plugin.Tool,
 	if err != nil {
 		return nil, err
 	}
-	defer c.Close()
-	return c.Tools(), nil
+	return c.Tools(), c.Close()
 }
 
 // Call runs a tool of a hosted install, starting its cell when needed.
@@ -385,4 +390,13 @@ func toolsOf(list []hostTool) []plugin.Tool {
 		out = append(out, plugin.Tool{Name: t.Name, Description: t.Description, Input: schema})
 	}
 	return out
+}
+
+// Sweep releases idle local handles and reaps the shared sandbox cache.
+func (p *Pool) Sweep(ctx context.Context) error {
+	p.Reap(ctx)
+	if r, ok := p.launcher.(interface{ Reap(context.Context) error }); ok {
+		return r.Reap(ctx)
+	}
+	return nil
 }

@@ -74,6 +74,16 @@ func NewProcesses(cfg ProcessConfig) *Processes {
 
 func (p *Processes) prepare() error {
 	p.once.Do(func() {
+		if p.cfg.Bun, p.err = exec.LookPath(p.cfg.Bun); p.err != nil {
+			return
+		}
+		// Resolve paths before starting any cell in its own working directory.
+		if p.cfg.Bun, p.err = filepath.Abs(p.cfg.Bun); p.err != nil {
+			return
+		}
+		if p.cfg.Dir, p.err = filepath.Abs(p.cfg.Dir); p.err != nil {
+			return
+		}
 		if p.err = os.MkdirAll(p.cfg.Dir, 0o700); p.err != nil {
 			return
 		}
@@ -96,8 +106,8 @@ func (p *Processes) Launch(ctx context.Context, s Spec) (Cell, error) {
 	if err != nil {
 		return nil, err
 	}
-	cmd := exec.Command(p.cfg.Bun, p.host, "serve")
-	cmd.Dir = work
+	// A cell outlives its first request. The pool stops it on retirement.
+	cmd := &exec.Cmd{Path: p.cfg.Bun, Args: []string{p.cfg.Bun, p.host, "serve"}, Dir: work}
 	env := []string{"HOME=" + work, "TMPDIR=" + work, "PATH=" + os.Getenv("PATH"), "NODE_ENV=production"}
 	for k, v := range s.Env {
 		env = append(env, k+"="+v)
@@ -135,14 +145,11 @@ func (p *Processes) Launch(ctx context.Context, s Spec) (Cell, error) {
 		_ = c.Close()
 		return nil, fmt.Errorf("load: %w", err)
 	}
-	var loaded struct {
-		Tools []hostTool `json:"tools"`
-	}
-	if err := json.Unmarshal(raw, &loaded); err != nil {
+	c.tools, err = loadedTools(raw, s.Package.RequireEvents)
+	if err != nil {
 		_ = c.Close()
 		return nil, fmt.Errorf("load: %w", err)
 	}
-	c.tools = toolsOf(loaded.Tools)
 	return c, nil
 }
 
@@ -198,7 +205,7 @@ type processCell struct {
 	tools []plugin.Tool
 	log   *slog.Logger
 
-	writeMu sync.Mutex
+	writing chan struct{}
 	mu      sync.Mutex
 	next    int64
 	pending map[int64]chan reply
@@ -235,6 +242,9 @@ func (c *processCell) request(ctx context.Context, method string, params any) (j
 		return nil, errors.New("the plugin's host exited")
 	}
 	c.mu.Lock()
+	if c.writing == nil {
+		c.writing = make(chan struct{}, 1)
+	}
 	c.next++
 	id := c.next
 	ch := make(chan reply, 1)
@@ -249,11 +259,8 @@ func (c *processCell) request(ctx context.Context, method string, params any) (j
 	if err != nil {
 		return nil, err
 	}
-	c.writeMu.Lock()
-	_, err = c.stdin.Write(append(line, '\n'))
-	c.writeMu.Unlock()
-	if err != nil {
-		return nil, fmt.Errorf("the plugin's host is gone: %w", err)
+	if err := c.write(ctx, append(line, '\n')); err != nil {
+		return nil, err
 	}
 	select {
 	case r := <-ch:
@@ -263,6 +270,35 @@ func (c *processCell) request(ctx context.Context, method string, params any) (j
 	case <-ctx.Done():
 		return nil, context.Cause(ctx)
 	}
+}
+
+// Waiting writers can leave independently. Once a write has started, a
+// cancelled partial JSON line makes the stream unusable. Stop the host to
+// unblock the pipe and let the pool replace it on the next request.
+func (c *processCell) write(ctx context.Context, line []byte) error {
+	select {
+	case c.writing <- struct{}{}:
+		defer func() { <-c.writing }()
+	case <-ctx.Done():
+		return context.Cause(ctx)
+	case <-c.done:
+		return errors.New("the plugin's host exited")
+	}
+	if ctx.Err() != nil {
+		return context.Cause(ctx)
+	}
+	stop := context.AfterFunc(ctx, func() {
+		c.exit()
+		_ = c.cmd.Process.Kill()
+	})
+	_, err := c.stdin.Write(line)
+	if !stop() {
+		return context.Cause(ctx)
+	}
+	if err != nil {
+		return fmt.Errorf("the plugin's host is gone: %w", err)
+	}
+	return nil
 }
 
 func (c *processCell) read(r io.Reader) {
