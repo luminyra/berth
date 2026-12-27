@@ -1,0 +1,103 @@
+package rpc
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"path"
+	"slices"
+	"strings"
+
+	"github.com/luminyra/seal"
+	"github.com/luminyra/trans"
+	ward "github.com/luminyra/ward/sdk"
+)
+
+// ConsoleRoles is configured separately for each trusted Ward audience.
+// Empty role names disable the corresponding delegation.
+type ConsoleRoles struct{ Admin, Operator string }
+
+type consoleUser struct {
+	App      string   `json:"appId"`
+	User     string   `json:"userId"`
+	Org      string   `json:"organizationId"`
+	OrgRoles []string `json:"organizationRoles"`
+	Admin    bool     `json:"admin"`
+	Operator bool     `json:"operator"`
+}
+
+func (a Auth) consoleUser(id ward.Identity) (consoleUser, error) {
+	if id.UserID == "" || id.IsMachine() {
+		return consoleUser{}, errNotUser
+	}
+	if !slices.Contains(a.Apps, id.AppID) {
+		return consoleUser{}, errNoApp
+	}
+	roles := a.ConsoleRoles[id.AppID]
+	return consoleUser{App: id.AppID, User: id.UserID, Org: id.OrganizationID, OrgRoles: append([]string{}, id.OrganizationRoles...),
+		Admin:    roles.Admin != "" && slices.Contains(id.Roles, roles.Admin),
+		Operator: roles.Operator != "" && slices.Contains(id.Roles, roles.Operator)}, nil
+}
+
+// Console delegates only interactive operations. The gateway still decodes
+// the original protobuf requests and runs the same RPC scope checks.
+// Neither API keys nor a client-supplied header can create this context.
+func (a Auth) Console(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		route, ok := strings.CutPrefix(r.URL.Path, "/v1/console/")
+		if !ok {
+			next.ServeHTTP(w, r)
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		ctx, err := a.Verifier.AuthenticateRequest(r)
+		if err != nil {
+			trans.WriteError(w, r, ErrorDomain.Error(trans.Unauthenticated, "BERTH_INVALID_SESSION", "Invalid Ward session."))
+			return
+		}
+		id, _ := ward.FromContext(ctx) //nolint:contextcheck // Ward derives the verified identity from r.Context().
+		u, err := a.consoleUser(id)
+		if err != nil {
+			trans.WriteError(w, r, err)
+			return
+		}
+		if route == "me" && r.Method == http.MethodGet {
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(u)
+			return
+		}
+		k := Key{Name: "ward:" + u.User, ConsoleUser: u.User}
+		scope := OperatorScope
+		switch {
+		case matches(route, "app/plugins", "app/plugins/*", "app/approvals", "app/approvals/*:decide", "app/audit"):
+			if !u.Admin {
+				trans.WriteError(w, r, errNotAdmin)
+				return
+			}
+			k.App = u.App
+			scope = AdminScope
+		case matches(route, "sources", "sources/*", "plugins", "plugins:import", "plugins:addRemote", "plugins/*/versions", "plugins/*/versions/*:review"):
+			if !u.Operator {
+				trans.WriteError(w, r, errNoOperator)
+				return
+			}
+		default:
+			http.NotFound(w, r)
+			return
+		}
+		ctx = seal.WithClaims(ctx, &seal.Claims{Subject: k.Name, Tenant: k.App, Scopes: []string{scope}})
+		req := r.Clone(context.WithValue(ctx, keyKey{}, k)) //nolint:contextcheck // Preserve Ward's verified request context.
+		req.URL.Path = "/v1/admin/" + route
+		req.URL.RawPath = ""
+		next.ServeHTTP(w, req)
+	})
+}
+
+func matches(route string, patterns ...string) bool {
+	for _, pattern := range patterns {
+		if ok, _ := path.Match(pattern, route); ok {
+			return true
+		}
+	}
+	return false
+}

@@ -83,6 +83,9 @@ type App struct {
 	// FrameAncestors are the origins that may show the plugins' pages,
 	// such as https://app.example; a native webview needs none.
 	FrameAncestors []string `toml:"frame_ancestors"`
+	// Optional Ward app roles for interactive console access.
+	ConsoleAdminRole    string `toml:"console_admin_role"`
+	ConsoleOperatorRole string `toml:"console_operator_role"`
 	// AdminKeys are the app backend's keys, as berth admin-key prints them.
 	AdminKeys []Key `toml:"admin_keys"`
 	// Webhook is where berth tells the app's backend what happened:

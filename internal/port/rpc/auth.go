@@ -71,7 +71,8 @@ var toPublic = ErrorDomain.MapCodes(map[string]trans.Code{
 // Auth authenticates calls and finds their caller.
 type Auth struct {
 	// Apps are the app IDs berth serves.
-	Apps []string
+	Apps         []string
+	ConsoleRoles map[string]ConsoleRoles
 	// Verifier checks ward's access tokens and, with gateway secrets, the
 	// identity headers quay signs.
 	Verifier *ward.Verifier
@@ -93,8 +94,9 @@ type (
 
 // Key is the caller of an admin or operator key.
 type Key struct {
-	App  string // empty for an operator
-	Name string
+	App         string // empty for an operator
+	Name        string
+	ConsoleUser string // verified Ward user for interactive decisions
 }
 
 func bearer(authorization string) (string, bool) {
@@ -104,6 +106,9 @@ func bearer(authorization string) (string, bool) {
 
 // Authenticate fits mw.Authenticate.
 func (a Auth) Authenticate(ctx context.Context, authorization string) (context.Context, error) {
+	if _, ok := ctx.Value(keyKey{}).(Key); ok {
+		return ctx, nil
+	}
 	token, isBearer := bearer(authorization)
 	if isBearer && strings.HasPrefix(token, KeyPrefix+"_") && a.Keys != nil {
 		claims, err := a.Keys.Verify(ctx, token)

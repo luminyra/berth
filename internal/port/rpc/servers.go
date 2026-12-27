@@ -449,7 +449,11 @@ func (s *AdminServer) DecideAppApproval(ctx context.Context, r *pluginv1.DecideA
 	if err != nil {
 		return nil, err
 	}
-	a, err := s.Plugins.DecideForApp(ctx, k.App, r.GetApprovalId(), r.GetApprove(), r.GetReason(), r.GetDecidedBy())
+	by := r.GetDecidedBy()
+	if k.ConsoleUser != "" {
+		by = k.ConsoleUser
+	}
+	a, err := s.Plugins.DecideForApp(ctx, k.App, r.GetApprovalId(), r.GetApprove(), r.GetReason(), by)
 	if err != nil {
 		return nil, err
 	}

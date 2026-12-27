@@ -233,7 +233,10 @@ func assemble(cfg Config, o Options, base *slog.Logger, onClose func(func(contex
 	if err != nil {
 		return nil, srv.UsageError(fmt.Errorf("auth: %w", err))
 	}
-	auth := rpc.Auth{Apps: cfg.AppIDs(), Verifier: verifier, Bridge: bridgeVerifier}
+	auth := rpc.Auth{Apps: cfg.AppIDs(), Verifier: verifier, Bridge: bridgeVerifier, ConsoleRoles: make(map[string]rpc.ConsoleRoles)}
+	for _, a := range cfg.Apps {
+		auth.ConsoleRoles[a.ID] = rpc.ConsoleRoles{Admin: a.ConsoleAdminRole, Operator: a.ConsoleOperatorRole}
+	}
 	if keys := cfg.Keys(); len(keys) > 0 {
 		auth.Keys, err = seal.NewAPIKeyVerifier(seal.APIKeyConfig{Prefix: rpc.KeyPrefix, Bearer: true, CacheTTL: -1, Store: seal.StaticAPIKeys(keys...)})
 		if err != nil {
@@ -293,7 +296,7 @@ func assemble(cfg Config, o Options, base *slog.Logger, onClose func(func(contex
 		Deadline:        mw.DeadlineConfig{Default: 90 * time.Second, Max: 2 * time.Minute},
 		Middleware:      rpc.Middleware(auth, logger),
 		Gateway:         rest.Options{ForwardHeaders: ward.GatewayHeaders, AllowCrossOrigin: true},
-		WrapGateway:     pages.CORS,
+		WrapGateway:     func(h http.Handler) http.Handler { return pages.CORS(auth.Console(h)) },
 		Handlers:        handlers,
 		Ready:           app.ReadyHandler(),
 		Instrumentation: oteltrans.Instrumentation(ins),
