@@ -6,6 +6,13 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- Requires the latest Luminyra releases, among them srv v0.10.0: berth tells systemd when it is ready, after its migrations, if its unit has `Type=notify`, so `tug deploy` takes it.
+- An argument that is not a flag, such as `berth chekc -config berth.toml`, is refused instead of dropped together with every flag after it (conf v0.6.0). Write `-flag=false` rather than `-flag false`.
+- Once ward's key set has expired and ward does not answer, a token whose key is known waits at most a second for the refresh, not ten (seal v0.10.0).
+- api, sdk: require the latest Luminyra releases.
+
 ## [0.2.0, sdk 0.2.0] - 2026-12-27
 
 Released as `v0.2.0`, `sdk/v0.2.0`.

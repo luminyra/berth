@@ -5,33 +5,33 @@ go 1.27.0
 require (
 	github.com/jackc/pgx/v5 v5.13.0
 	github.com/luminyra/berth/api v0.1.0
-	github.com/luminyra/cask v0.8.0
+	github.com/luminyra/cask v0.8.1
 	github.com/luminyra/cask/casktest v0.1.0
-	github.com/luminyra/codec v0.6.0
-	github.com/luminyra/conc v0.5.1
-	github.com/luminyra/conf v0.5.1
-	github.com/luminyra/dock v0.2.0
+	github.com/luminyra/codec v0.7.1
+	github.com/luminyra/conc v0.6.0
+	github.com/luminyra/conf v0.7.0
+	github.com/luminyra/dock v0.3.0
 	github.com/luminyra/errs v0.2.0
-	github.com/luminyra/hail v0.9.3
-	github.com/luminyra/isle v0.5.0
-	github.com/luminyra/isle/opensandbox v0.3.0
-	github.com/luminyra/memo v0.9.2
-	github.com/luminyra/obs/otelcask v0.1.4
+	github.com/luminyra/hail v0.10.0
+	github.com/luminyra/isle v0.6.0
+	github.com/luminyra/isle/opensandbox v0.4.0
+	github.com/luminyra/memo v0.9.3
+	github.com/luminyra/obs/otelcask v0.1.6
 	github.com/luminyra/obs/oteltrans v0.5.0
-	github.com/luminyra/obs/telemetry v0.9.0
-	github.com/luminyra/resil v0.7.2
-	github.com/luminyra/seal v0.9.2
+	github.com/luminyra/obs/telemetry v0.11.0
+	github.com/luminyra/resil v0.8.1
+	github.com/luminyra/seal v0.11.0
 	github.com/luminyra/silo v0.2.1
 	github.com/luminyra/sl v0.7.1
-	github.com/luminyra/srv v0.8.2
-	github.com/luminyra/tick v0.3.1
-	github.com/luminyra/trans v0.8.0
-	github.com/luminyra/trans/rest v0.6.1
-	github.com/luminyra/trans/rpc v0.7.1
-	github.com/luminyra/veto v0.4.0
-	github.com/luminyra/wake v0.2.2
-	github.com/luminyra/ward/api v0.5.0
-	github.com/luminyra/ward/sdk v0.8.3
+	github.com/luminyra/srv v0.10.0
+	github.com/luminyra/tick v0.4.0
+	github.com/luminyra/trans v0.8.1
+	github.com/luminyra/trans/rest v0.7.1
+	github.com/luminyra/trans/rpc v0.8.1
+	github.com/luminyra/veto v0.4.1
+	github.com/luminyra/wake v0.4.0
+	github.com/luminyra/ward/api v0.9.0
+	github.com/luminyra/ward/sdk v0.11.0
 	github.com/luminyra/writ v0.5.0
 	google.golang.org/protobuf v1.36.12
 )
@@ -49,15 +49,17 @@ require (
 	github.com/jackc/pgservicefile v0.0.0-20240606120523-5a60cdf6a761 // indirect
 	github.com/jackc/puddle/v2 v2.2.3 // indirect
 	github.com/luminyra/coll v0.1.2 // indirect
-	github.com/luminyra/disc v0.5.2 // indirect
-	github.com/luminyra/dove v0.5.2 // indirect
+	github.com/luminyra/disc v0.6.0 // indirect
+	github.com/luminyra/dove v0.6.0 // indirect
+	github.com/luminyra/dove/envelope v0.2.0 // indirect
+	github.com/luminyra/dove/outbox v0.6.0 // indirect
 	github.com/luminyra/fp v0.3.0 // indirect
 	github.com/luminyra/mint v0.2.1 // indirect
 	github.com/luminyra/obs v0.1.3 // indirect
 	github.com/luminyra/obs/otelresil v0.3.1 // indirect
 	github.com/luminyra/rx v0.3.2 // indirect
 	github.com/luminyra/trans/proto v0.3.4 // indirect
-	github.com/luminyra/ward/event v0.2.0 // indirect
+	github.com/luminyra/ward/event v0.5.0 // indirect
 	go.opentelemetry.io/auto/sdk v1.2.2 // indirect
 	go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc v0.72.0 // indirect
 	go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp v0.72.0 // indirect
