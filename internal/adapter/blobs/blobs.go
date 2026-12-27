@@ -5,6 +5,7 @@ package blobs
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"errors"
 	"io"
 	"mime"
@@ -47,34 +48,45 @@ type Dir string
 
 var _ plugins.Blobs = Dir("")
 
-func (d Dir) path(key string) (string, error) {
+func localPath(key string) (string, error) {
 	if !plugin.SafePath(key) {
 		return "", plugin.ErrNotFound
 	}
-	return filepath.Join(string(d), filepath.FromSlash(key)), nil
+	return filepath.FromSlash(key), nil
 }
 
 func (d Dir) Put(_ context.Context, key string, data []byte, _ string) error {
-	p, err := d.path(key)
+	p, err := localPath(key)
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+	if err := os.MkdirAll(string(d), 0o700); err != nil {
 		return err
 	}
-	tmp := p + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+	root, err := os.OpenRoot(string(d))
+	if err != nil {
 		return err
 	}
-	return os.Rename(tmp, p)
+	defer func() { _ = root.Close() }()
+	if err := root.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+		return err
+	}
+	// Identical packages can arrive concurrently. Each writer owns its
+	// staging file until the atomic rename, even for the same key.
+	tmp := filepath.Join(filepath.Dir(p), ".berth-"+rand.Text())
+	defer func() { _ = root.Remove(tmp) }()
+	if err := root.WriteFile(tmp, data, 0o600); err != nil {
+		return err
+	}
+	return root.Rename(tmp, p)
 }
 
 func (d Dir) Get(_ context.Context, key string) (io.ReadCloser, string, error) {
-	p, err := d.path(key)
+	p, err := localPath(key)
 	if err != nil {
 		return nil, "", err
 	}
-	f, err := os.Open(p)
+	f, err := os.OpenInRoot(string(d), p)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, "", plugin.ErrNotFound
 	}
