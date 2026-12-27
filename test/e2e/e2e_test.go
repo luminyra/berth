@@ -14,6 +14,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -87,7 +88,7 @@ func startWard(t *testing.T) *ward {
 }
 
 func (w *ward) token(t *testing.T, subject string, extra map[string]any) string {
-	tok, err := w.signer.Sign(context.Background(), seal.Token{Subject: subject, Audience: []string{appID}, TTL: time.Hour, Extra: extra})
+	tok, err := w.signer.Sign(t.Context(), seal.Token{Subject: subject, Audience: []string{appID}, TTL: time.Hour, Extra: extra})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,13 +162,13 @@ func start(t *testing.T) *env {
 	}
 	// The pages' public URL must be known before they listen: take a free
 	// port, which berth listens on.
-	l, err := net.Listen("tcp", "127.0.0.1:0")
+	l, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	pagesAddr := l.Addr().String()
 	_ = l.Close()
-	l, err = net.Listen("tcp", "127.0.0.1:0")
+	l, err = (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -180,6 +181,8 @@ operators = [%[1]s]
 [[apps]]
 id = %[2]q
 plugins = "open"
+console_admin_role = "berth_admin"
+console_operator_role = "berth_operator"
 default_permission = "allow"
 return_urls = ["https://app.test/"]
 admin_keys = [%[3]s]
@@ -258,30 +261,48 @@ level = "debug"
 	return e
 }
 
+func mustJSON(t *testing.T, v any) []byte {
+	t.Helper()
+	b, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+func request(t *testing.T, method, url string, body io.Reader) *http.Request {
+	t.Helper()
+	req, err := http.NewRequestWithContext(t.Context(), method, url, body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return req
+}
+
+func readBody(res *http.Response) ([]byte, error) {
+	b, err := io.ReadAll(res.Body)
+	return b, errors.Join(err, res.Body.Close())
+}
+
 // call makes an API call and decodes the answer into out, failing unless
 // it has status want.
 func (e *env) call(method, path, token string, body any, want int, out any) {
 	e.t.Helper()
 	var r io.Reader
 	if body != nil {
-		b, err := json.Marshal(body)
-		if err != nil {
-			e.t.Fatal(err)
-		}
-		r = bytes.NewReader(b)
+		r = bytes.NewReader(mustJSON(e.t, body))
 	}
-	req, err := http.NewRequest(method, e.api+path, r)
-	if err != nil {
-		e.t.Fatal(err)
-	}
+	req := request(e.t, method, e.api+path, r)
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Content-Type", "application/json")
 	res, err := http.DefaultClient.Do(req)
 	if err != nil {
 		e.t.Fatal(err)
 	}
-	defer res.Body.Close()
-	data, _ := io.ReadAll(res.Body)
+	data, err := readBody(res)
+	if err != nil {
+		e.t.Fatal(err)
+	}
 	if res.StatusCode != want {
 		e.t.Fatalf("%s %s: status %d, want %d: %s", method, path, res.StatusCode, want, data)
 	}
@@ -313,8 +334,8 @@ func (r mcpResult) text() string {
 // mcp sends one JSON-RPC request to an MCP endpoint, statelessly.
 func (e *env) mcp(path, token, method string, params any) json.RawMessage {
 	e.t.Helper()
-	body, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": method, "params": params})
-	req, _ := http.NewRequest(http.MethodPost, e.api+path, bytes.NewReader(body))
+	body := mustJSON(e.t, map[string]any{"jsonrpc": "2.0", "id": 1, "method": method, "params": params})
+	req := request(e.t, http.MethodPost, e.api+path, bytes.NewReader(body))
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json, text/event-stream")
@@ -322,8 +343,10 @@ func (e *env) mcp(path, token, method string, params any) json.RawMessage {
 	if err != nil {
 		e.t.Fatal(err)
 	}
-	defer res.Body.Close()
-	data, _ := io.ReadAll(res.Body)
+	data, err := readBody(res)
+	if err != nil {
+		e.t.Fatal(err)
+	}
 	if res.StatusCode != http.StatusOK {
 		e.t.Fatalf("%s %s: status %d: %s", path, method, res.StatusCode, data)
 	}
@@ -382,6 +405,25 @@ func TestAgentCallsHostedAndRemotePlugins(t *testing.T) {
 	userToken := e.ward.token(t, user, map[string]any{"sid": "s1"})
 	agentToken := e.ward.token(t, agent, map[string]any{"machine_kind": "agent", "owner_id": user})
 
+	adminToken := e.ward.token(t, user, map[string]any{"sid": "s2", "roles": []string{"berth_admin"}})
+	operatorToken := e.ward.token(t, user, map[string]any{"sid": "s3", "roles": []string{"berth_operator"}})
+	var me struct {
+		Admin, Operator bool
+		AppID, UserID   string
+	}
+	e.call("GET", "/v1/console/me", adminToken, nil, 200, &me)
+	if !me.Admin || me.Operator || me.AppID != appID || me.UserID != user {
+		t.Fatalf("unexpected console identity %+v", me)
+	}
+	e.call("GET", "/v1/console/me", "bad", nil, 401, nil)
+	e.call("GET", "/v1/console/me", agentToken, nil, 403, nil)
+	e.call("GET", "/v1/console/app/plugins", userToken, nil, 403, nil)
+	e.call("GET", "/v1/console/app/plugins", adminToken, nil, 200, nil)
+	e.call("GET", "/v1/console/plugins", adminToken, nil, 403, nil)
+	e.call("GET", "/v1/console/app/plugins", operatorToken, nil, 403, nil)
+	e.call("GET", "/v1/console/plugins", operatorToken, nil, 200, nil)
+	e.call("POST", "/v1/console/app/events", adminToken, nil, 404, nil)
+	e.call("GET", "/v1/admin/plugins", operatorToken, nil, 403, nil)
 	// The operator imports calc as a hosted plugin, from its npm tarball,
 	// and adds the remote server.
 	tgz := testkit.Calc(t)
@@ -405,7 +447,7 @@ func TestAgentCallsHostedAndRemotePlugins(t *testing.T) {
 		"pluginId": "calc2", "tarball": base64.StdEncoding.EncodeToString(tgz), "integrity": "sha512-" + base64.StdEncoding.EncodeToString(make([]byte, 64)),
 	}, 400, nil)
 
-	manifest, _ := json.Marshal(map[string]any{
+	manifest := mustJSON(t, map[string]any{
 		"name": "Demo", "version": "1.0.0", "url": remoteURL,
 		// The declared tools pin the set; wipe waits for the owner.
 		"tools": []map[string]any{{"name": "greet"}, {"name": "wipe", "permission": "ask"}},
@@ -424,9 +466,27 @@ func TestAgentCallsHostedAndRemotePlugins(t *testing.T) {
 	if len(catalog.Plugins) != 2 {
 		t.Fatalf("catalog %+v", catalog)
 	}
+	var offer struct {
+		ChecksExpectedVersion bool
+		Version               struct{ Version string }
+	}
+	e.call("GET", "/v1/plugins/calc", userToken, nil, 200, &offer)
+	if !offer.ChecksExpectedVersion || offer.Version.Version != version.Version {
+		t.Fatalf("offer %+v", offer)
+	}
+	e.call("POST", "/v1/installs", userToken, map[string]any{"pluginId": "calc", "expectedVersion": "0.0.1"}, 409, nil)
 	var calc, demo install
-	e.call("POST", "/v1/installs", userToken, map[string]any{"pluginId": "calc", "scope": "SCOPE_USER"}, 200, &calc)
+	e.call("POST", "/v1/installs", userToken, map[string]any{"pluginId": "calc", "scope": "SCOPE_USER", "expectedVersion": offer.Version.Version}, 200, &calc)
 	e.call("POST", "/v1/installs", userToken, map[string]any{"pluginId": "demo", "scope": "SCOPE_USER"}, 200, &demo)
+	// A manifest with just reviewed names must not hide remote schemas.
+	var ownerTools struct {
+		Tools []struct{ Name, Description, InputSchemaJSON, Permission string }
+	}
+	e.call("GET", "/v1/installs/"+demo.ID+"/tools", userToken, nil, 200, &ownerTools)
+	if len(ownerTools.Tools) != 2 || ownerTools.Tools[1].Name != "demo__wipe" || ownerTools.Tools[1].Permission != "PERMISSION_ASK" ||
+		ownerTools.Tools[1].Description != "Wipes a folder." || !strings.Contains(ownerTools.Tools[1].InputSchemaJSON, `"folder"`) {
+		t.Fatalf("owner tool metadata: %+v", ownerTools)
+	}
 	// The agent may not install for its owner.
 	e.call("POST", "/v1/installs", agentToken, map[string]any{"pluginId": "calc", "scope": "SCOPE_USER"}, 403, nil)
 
@@ -475,6 +535,18 @@ func TestAgentCallsHostedAndRemotePlugins(t *testing.T) {
 	if len(approvals.Approvals) != 1 || approvals.Approvals[0].Tool != "wipe" {
 		t.Fatalf("approvals %+v", approvals)
 	}
+	receipt := "/v1/machine/approvals/" + approvals.Approvals[0].ID
+	var status struct {
+		State, Tool string
+		Result      json.RawMessage
+	}
+	e.call("GET", receipt, userToken, nil, 404, nil)
+	other := e.ward.token(t, "machine_0190a1b2-0000-7000-8000-0000000000a2", map[string]any{"machine_kind": "agent", "owner_id": user})
+	e.call("GET", receipt, other, nil, 404, nil)
+	e.call("GET", receipt, agentToken, nil, 200, &status)
+	if status.State != "pending" || status.Tool != "demo__wipe" || status.Result != nil {
+		t.Fatalf("unexpected pending receipt: %+v", status)
+	}
 	// The agent cannot approve its own call.
 	e.call("POST", "/v1/approvals/"+approvals.Approvals[0].ID+":decide", agentToken, map[string]any{"approve": true}, 403, nil)
 	var decided struct {
@@ -485,10 +557,75 @@ func TestAgentCallsHostedAndRemotePlugins(t *testing.T) {
 	if decided.State != "APPROVAL_STATE_DONE" || !strings.Contains(decided.ResultJSON, "wiped /tmp/x") || *wiped != 1 {
 		t.Fatalf("decided %+v, wiped %d", decided, *wiped)
 	}
+	for range 2 {
+		e.call("GET", receipt, agentToken, nil, 200, &status)
+		if status.State != "done" || !strings.Contains(string(status.Result), "wiped /tmp/x") || *wiped != 1 {
+			t.Fatalf("bad receipt %+v, wiped %d", status, *wiped)
+		}
+	}
 	// The agent asking again gets the result, without a second run.
 	r = e.callTool("/mcp", agentToken, "demo__wipe", map[string]any{"folder": "/tmp/x"})
 	if !strings.Contains(r.text(), "wiped /tmp/x") || *wiped != 1 {
 		t.Fatalf("demo__wipe again: %+v, wiped %d", r, *wiped)
+	}
+
+	// A console admin cannot attribute their decision to another user.
+	if r := e.callTool("/mcp", agentToken, "demo__wipe", map[string]any{"folder": "/denied"}); !strings.Contains(r.text(), "approval") {
+		t.Fatalf("expected approval: %+v", r)
+	}
+	e.call("GET", "/v1/console/app/approvals?state=APPROVAL_STATE_PENDING", adminToken, nil, 200, &approvals)
+	if len(approvals.Approvals) != 1 {
+		t.Fatalf("admin approvals %+v", approvals)
+	}
+	var denied struct{ DecidedBy string }
+	e.call("POST", "/v1/console/app/approvals/"+approvals.Approvals[0].ID+":decide", adminToken, map[string]any{"approve": false, "decidedBy": "someone-else"}, 200, &denied)
+	if denied.DecidedBy != user || *wiped != 1 {
+		t.Fatalf("admin denial %+v, wiped %d", denied, *wiped)
+	}
+
+	var refusal struct {
+		State  string
+		Result json.RawMessage
+	}
+	e.call("GET", "/v1/machine/approvals/"+approvals.Approvals[0].ID, agentToken, nil, 200, &refusal)
+	if refusal.State != "denied" || refusal.Result != nil {
+		t.Fatal("unexpected refusal", refusal)
+	}
+	// Only the requesting machine may withdraw a pending call. A stale
+	// owner or admin view must not be able to execute it afterwards.
+	e.call("POST", receipt+":cancel", agentToken, nil, 409, nil)
+	if r := e.callTool("/mcp", agentToken, "demo__wipe", map[string]any{"folder": "/cancelled"}); !strings.Contains(r.text(), "approval") {
+		t.Fatalf("expected pending call: %+v", r)
+	}
+	e.call("GET", "/v1/approvals?state=APPROVAL_STATE_PENDING", userToken, nil, 200, &approvals)
+	if len(approvals.Approvals) != 1 {
+		t.Fatalf("pending before cancellation: %+v", approvals)
+	}
+	withdrawn := approvals.Approvals[0].ID
+	machinePath := "/v1/machine/approvals/" + withdrawn
+	for _, unauthorized := range []string{other, userToken} {
+		e.call("POST", machinePath+":cancel", unauthorized, nil, 404, nil)
+	}
+	for range 2 {
+		var reply struct{ State, Tool string }
+		e.call("POST", machinePath+":cancel", agentToken, nil, 200, &reply)
+		if reply.State != "cancelled" || reply.Tool != "demo__wipe" {
+			t.Fatalf("cancel response: %+v", reply)
+		}
+	}
+	e.call("GET", machinePath, agentToken, nil, 200, &refusal)
+	if refusal.State != "cancelled" || refusal.Result != nil {
+		t.Fatal("unexpected cancellation receipt", refusal)
+	}
+	e.call("GET", "/v1/approvals?state=APPROVAL_STATE_PENDING", userToken, nil, 200, &approvals)
+	if len(approvals.Approvals) != 0 {
+		t.Fatalf("pending after cancellation: %+v", approvals)
+	}
+	e.call("POST", "/v1/approvals/"+withdrawn+":decide", userToken, map[string]any{"approve": true}, 400, nil)
+	e.call("POST", "/v1/console/app/approvals/"+withdrawn+":decide", adminToken, map[string]any{"approve": true}, 400, nil)
+	e.call("GET", "/v1/console/app/approvals?state=APPROVAL_STATE_CANCELLED", adminToken, nil, 200, &approvals)
+	if len(approvals.Approvals) != 1 || approvals.Approvals[0].ID != withdrawn || approvals.Approvals[0].State != "APPROVAL_STATE_CANCELLED" || *wiped != 1 {
+		t.Fatalf("late decision after cancellation: %+v, wiped %d", approvals, *wiped)
 	}
 
 	// A decider that gives up while the approved call runs does not leave
@@ -501,7 +638,7 @@ func TestAgentCallsHostedAndRemotePlugins(t *testing.T) {
 		t.Fatalf("approvals %+v", approvals)
 	}
 	slow := approvals.Approvals[0].ID
-	req, _ := http.NewRequest("POST", e.api+"/v1/approvals/"+slow+":decide", strings.NewReader(`{"approve":true}`))
+	req := request(t, http.MethodPost, e.api+"/v1/approvals/"+slow+":decide", strings.NewReader(`{"approve":true}`))
 	req.Header.Set("Authorization", "Bearer "+userToken)
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Grpc-Timeout", "1S")
@@ -509,7 +646,9 @@ func TestAgentCallsHostedAndRemotePlugins(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	res.Body.Close()
+	if err := res.Body.Close(); err != nil {
+		t.Fatal(err)
+	}
 	if res.StatusCode == http.StatusOK {
 		t.Fatalf("a decision past its deadline: %d", res.StatusCode)
 	}
@@ -527,6 +666,9 @@ func TestAgentCallsHostedAndRemotePlugins(t *testing.T) {
 		t.Fatalf("the abandoned decision's approval: %+v", approvals)
 	}
 
+	// Revocation also removes access to a previously completed receipt.
+	e.call("PATCH", "/v1/installs/"+demo.ID, userToken, map[string]any{"agents": map[string]bool{agent: false}, "revision": demo.Revision}, 200, &demo)
+	e.call("GET", receipt, agentToken, nil, 404, nil)
 	// The user denies calc's convert, and turns the install off for the
 	// agent: its tools disappear.
 	e.call("PATCH", "/v1/installs/"+calc.ID, userToken, map[string]any{"toolPermissions": map[string]string{"convert": "PERMISSION_DENY"}, "revision": calc.Revision}, 200, &calc)
@@ -541,11 +683,20 @@ func TestAgentCallsHostedAndRemotePlugins(t *testing.T) {
 	// The app's backend reads the audit trail.
 	var trail struct {
 		Events []struct {
-			Action string `json:"action"`
+			Action, ActorKind, ActorID, ResourceID string
 		} `json:"events"`
 	}
 	e.call("GET", "/v1/admin/app/audit", e.admin, nil, 200, &trail)
-	if len(trail.Events) == 0 {
-		t.Fatal("no audit events")
+	cancellations := 0
+	for _, event := range trail.Events {
+		if event.Action == "approval.cancel" && event.ResourceID == withdrawn {
+			if event.ActorKind != "agent" || event.ActorID != agent {
+				t.Fatalf("unexpected cancellation actor: %+v", event)
+			}
+			cancellations++
+		}
+	}
+	if cancellations != 1 {
+		t.Fatalf("got %d audit entries for one cancelled call", cancellations)
 	}
 }
