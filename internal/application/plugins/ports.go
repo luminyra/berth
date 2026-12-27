@@ -72,9 +72,8 @@ type Store interface {
 	// LockApproval reads an approval for update, in a transaction.
 	LockApproval(ctx context.Context, id string) (*plugin.Approval, error)
 	Approval(ctx context.Context, id string) (*plugin.Approval, error)
-	// FindApproval returns the newest approval of a caller's call through
-	// an endpoint.
-	FindApproval(ctx context.Context, caller, endpoint, digest string) (*plugin.Approval, error)
+	// FindApproval returns the newest approval for exactly this call.
+	FindApproval(ctx context.Context, key ApprovalKey) (*plugin.Approval, error)
 	Approvals(ctx context.Context, f ApprovalFilter) ([]*plugin.Approval, error)
 	// ExpiredApprovals returns pending approvals past their time.
 	ExpiredApprovals(ctx context.Context, now time.Time, limit int) ([]*plugin.Approval, error)
@@ -82,7 +81,7 @@ type Store interface {
 	StaleApprovals(ctx context.Context, before time.Time, limit int) ([]*plugin.Approval, error)
 	// LockCall holds a caller's call through an endpoint until the
 	// transaction ends, so that only one approval opens for it.
-	LockCall(ctx context.Context, caller, endpoint, digest string) error
+	LockCall(ctx context.Context, key ApprovalKey) error
 	DeleteApprovals(ctx context.Context, installID string) error
 }
 
@@ -90,6 +89,14 @@ type Store interface {
 type Owner struct {
 	Scope plugin.Scope
 	ID    string
+}
+
+// ApprovalKey scopes dock's tool and argument digest to one caller,
+// endpoint and revision of an install.
+type ApprovalKey struct {
+	App, InstallID           string
+	InstallRevision          int64
+	Caller, Endpoint, Digest string
 }
 
 // ApprovalFilter selects approvals.

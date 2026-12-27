@@ -338,6 +338,10 @@ func (s *Service) Server(ctx context.Context, c Caller, pluginID string) (*dock.
 	if err != nil {
 		return nil, err
 	}
+	return s.serverFor(ctx, c, pluginID, entries)
+}
+
+func (s *Service) serverFor(ctx context.Context, c Caller, pluginID string, entries []entry) (*dock.Server, error) {
 	byName := make(map[string]entry, len(entries))
 	for _, e := range entries {
 		byName[e.name] = e
@@ -460,7 +464,7 @@ func (s *Service) dockTool(c Caller, e entry) dock.Tool {
 		spec.Annotations.ReadOnly = dock.Yes
 	}
 	return dock.NewTool(e.name, spec, func(ctx context.Context, args jsontext.Value) (*dock.Result, error) {
-		res, err := s.run(ctx, c, e, json.RawMessage(args))
+		res, err := s.run(ctx, c, e, args)
 		if err != nil {
 			return nil, toolError(err)
 		}

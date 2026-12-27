@@ -7,6 +7,7 @@ package mcp
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -32,24 +33,18 @@ type Handler struct {
 
 // Routes returns the handler's routes, for an http.ServeMux.
 func (h Handler) Routes() map[string]http.Handler {
+	serve := seal.Authenticated(h.Verifier, `Bearer realm="berth"`, http.HandlerFunc(h.serve))
+	receipt := seal.Authenticated(h.Verifier, `Bearer realm="berth"`, http.HandlerFunc(h.receipt))
 	return map[string]http.Handler{
-		"/mcp":                  http.HandlerFunc(h.serve),
-		"/mcp/plugins/{plugin}": http.HandlerFunc(h.serve),
+		"GET /v1/machine/approvals/{ticket}":  receipt,
+		"POST /v1/machine/approvals/{ticket}": receipt,
+		"/mcp":                                serve,
+		"/mcp/plugins/{plugin}":               serve,
 	}
 }
 
 func (h Handler) serve(w http.ResponseWriter, r *http.Request) {
-	ctx, err := h.Verifier.AuthenticateRequest(r)
-	if err != nil {
-		status := http.StatusUnauthorized
-		if errors.Is(err, seal.ErrKeysUnavailable) {
-			status = http.StatusServiceUnavailable
-		} else {
-			w.Header().Set("WWW-Authenticate", `Bearer realm="berth"`)
-		}
-		http.Error(w, http.StatusText(status), status)
-		return
-	}
+	ctx := r.Context()
 	id, ok := ward.FromContext(ctx)
 	if !ok || !slices.Contains(h.Apps, id.AppID) {
 		http.Error(w, "the token is for no app that berth serves", http.StatusForbidden)
@@ -71,11 +66,53 @@ func (h Handler) serve(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "the plugins could not be loaded", http.StatusServiceUnavailable)
 		return
 	}
-	// dock reads the principal it was built with; the request carries the
-	// authenticated context.
-	r = r.WithContext(ctx)
 	if before, ok0 := strings.CutSuffix(r.URL.Path, "/"); ok0 {
 		r.URL.Path = before
 	}
 	srv.ServeHTTP(w, r)
+}
+
+// receipt reads or withdraws a single ticket without reissuing tools/call. Neither a
+// user's session nor another machine can retrieve the caller's result.
+func (h Handler) receipt(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	id, ok := ward.FromContext(r.Context())
+	if !ok || !id.IsMachine() || !slices.Contains(h.Apps, id.AppID) {
+		http.NotFound(w, r)
+		return
+	}
+	c, err := h.Caller(r.Context(), id)
+	if err != nil || c.Agent != id.UserID || c.App != id.AppID {
+		http.NotFound(w, r)
+		return
+	}
+	ticket := r.PathValue("ticket")
+	var reply plugins.Receipt
+	if r.Method == http.MethodPost {
+		// Go's ServeMux wildcards occupy a full segment.
+		ticket, ok = strings.CutSuffix(ticket, ":cancel")
+		if !ok || ticket == "" {
+			http.NotFound(w, r)
+			return
+		}
+		reply, err = h.Plugins.CancelApproval(r.Context(), c, ticket)
+	} else {
+		reply, err = h.Plugins.Receipt(r.Context(), c, ticket)
+	}
+	switch {
+	case errors.Is(err, plugin.ErrNotFound):
+		http.NotFound(w, r)
+		return
+	case errors.Is(err, plugin.ErrDecided):
+		http.Error(w, "approval no longer pending", http.StatusConflict)
+		return
+	case err != nil:
+		h.Logger.ErrorContext(r.Context(), "machine approval", "error", err)
+		http.Error(w, "approval unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if err := json.NewEncoder(w).Encode(reply); err != nil {
+		h.Logger.WarnContext(r.Context(), "write approval receipt", "error", err)
+	}
 }

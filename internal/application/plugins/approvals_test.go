@@ -1,0 +1,274 @@
+//go:build integration
+
+package plugins_test
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/luminyra/berth/internal/application/plugins"
+	"github.com/luminyra/berth/internal/domain/plugin"
+	"github.com/luminyra/dock"
+)
+
+func (f *fixture) echoPolicy(t *testing.T, p plugin.Permission) {
+	t.Helper()
+	if err := f.store.SaveAppPlugin(t.Context(), plugin.AppPlugin{
+		App: user.App, PluginID: "demo", Allowed: true, Permissions: map[string]plugin.Permission{"echo": p},
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Ask through MCP so the digest and principal come from the actual server.
+func (f *fixture) askEcho(t *testing.T, c plugins.Caller, endpoint string) string {
+	t.Helper()
+	srv, err := f.service.Server(t.Context(), c, endpoint)
+	if err != nil {
+		t.Error(err)
+		return ""
+	}
+	name := "echo"
+	if endpoint == "" {
+		name = "demo__echo"
+	}
+	body := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"` + name + `","arguments":{}}}`
+	r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/mcp", strings.NewReader(body))
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("Accept", "application/json, text/event-stream")
+	w := httptest.NewRecorder()
+	srv.ServeHTTP(w, r)
+	var reply struct{ Result dock.Result }
+	var pending struct{ Ticket string }
+	if json.Unmarshal(w.Body.Bytes(), &reply) != nil || len(reply.Result.Content) != 1 ||
+		json.Unmarshal([]byte(reply.Result.Content[0].Text), &pending) != nil || pending.Ticket == "" {
+		t.Errorf("expected an approval ticket, got %s", w.Body)
+	}
+	return pending.Ticket
+}
+
+func TestApprovalIdentity(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	f := newFixture(t)
+	f.add(t, "demo", "echo")
+	f.echoPolicy(t, plugin.Ask)
+	for _, org := range []string{"org1", "org2"} {
+		if err := f.store.SaveInstall(ctx, plugin.NewInstall(org, user.App, plugin.OrgScope, org, "demo", "1.0.0", nil, true, "u2", time.Now())); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c := plugins.Caller{App: user.App, User: "u2", Org: "org1", OrgRoles: []string{"admin"}}
+	var tickets [4]string
+	var wg sync.WaitGroup
+	for i := range tickets {
+		wg.Go(func() { tickets[i] = f.askEcho(t, c, "") })
+	}
+	wg.Wait()
+	for _, id := range tickets {
+		if id != tickets[0] || id == "" {
+			t.Fatalf("same call returned different tickets: %q", tickets)
+		}
+	}
+	other := c
+	other.Org = "org2"
+	if f.askEcho(t, other, "") == tickets[0] {
+		t.Fatal("another organization received the first organization's pending approval")
+	}
+	if ap, err := f.service.Decide(ctx, c, tickets[0], true, ""); err != nil || ap.State != plugin.ApprovalDone {
+		t.Fatalf("first decision: %+v, %v", ap, err)
+	}
+	// A personal install now shadows org2. Do not run its pending call
+	// against the personal install, or reuse org1's completed result.
+	list, err := f.service.Approvals(ctx, other, plugin.ApprovalPending, 10)
+	if err != nil || len(list) != 1 || list[0].InstallID != other.Org {
+		t.Fatalf("org2 approvals: %+v, %v", list, err)
+	}
+	if err := f.store.SaveInstall(ctx, plugin.NewInstall("personal", c.App, plugin.UserScope, c.User, "demo", "1.0.0", nil, true, c.User, time.Now())); err != nil {
+		t.Fatal(err)
+	}
+	if ap, err := f.service.Decide(ctx, other, list[0].ID(), true, ""); err != nil || ap.State != plugin.ApprovalFailed {
+		t.Fatalf("shadowed install: %+v, %v", ap, err)
+	}
+	if id := f.askEcho(t, c, ""); id == list[0].ID() || id == tickets[0] {
+		t.Fatal("personal install reused an organization ticket")
+	}
+	if got := f.runtime.calls.Load(); got != 1 {
+		t.Fatalf("expected one execution, got %d", got)
+	}
+}
+
+func TestApprovalRechecksAccess(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	f := newFixture(t)
+	f.add(t, "demo", "echo")
+	f.echoPolicy(t, plugin.Ask)
+	id := f.askEcho(t, user, "")
+	f.echoPolicy(t, plugin.Deny)
+	if ap, err := f.service.Decide(ctx, user, id, true, ""); err != nil || ap.State != plugin.ApprovalFailed {
+		t.Fatalf("revoked tool: %+v, %v", ap, err)
+	}
+	f.echoPolicy(t, plugin.Ask)
+	id = f.askEcho(t, user, "demo")
+	in, err := f.store.Install(ctx, "i-demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	in.Apply(plugin.Change{Options: map[string]any{"scope": "changed"}}, user.User, time.Now())
+	if err := f.store.SaveInstall(ctx, in); err != nil {
+		t.Fatal(err)
+	}
+	next := f.askEcho(t, user, "demo")
+	if next == id {
+		t.Fatal("changed install reused the pending ticket")
+	}
+	if ap, err := f.service.DecideForApp(ctx, user.App, id, true, "", "admin"); err != nil || ap.State != plugin.ApprovalFailed {
+		t.Fatalf("changed install: %+v, %v", ap, err)
+	}
+	if got := f.runtime.calls.Load(); got != 0 {
+		t.Fatalf("revoked or changed tool ran %d times", got)
+	}
+	if ap, err := f.service.Decide(ctx, user, next, true, ""); err != nil || ap.State != plugin.ApprovalDone || f.runtime.calls.Load() != 1 {
+		t.Fatalf("new decision: %+v, %v", ap, err)
+	}
+}
+
+// A late decision expires the approval and queues its notice in one
+// transaction, even though the caller receives ErrDecided.
+func TestDecideExpiredApproval(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	f := newFixture(t)
+	f.add(t, "demo", "wipe")
+	call, err := dock.NewCall("demo__wipe", nil, dock.Principal{Tenant: user.App, Subject: user.User, Attrs: map[string]string{"user": user.User}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(call)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ap := plugin.NewApproval("a1", plugin.Approval{
+		App: user.App, InstallID: "i-demo", PluginID: "demo", Tool: "wipe",
+		Call: raw, Digest: call.Digest, Caller: user.User, Owner: user.User,
+	}, call.Arguments, time.Now().Add(-2*time.Hour), time.Hour)
+	if err := f.store.SaveApproval(ctx, ap); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := f.service.Decide(ctx, user, ap.ID(), true, "")
+	if !errors.Is(err, plugin.ErrDecided) || got == nil || got.State != plugin.ApprovalExpired {
+		t.Fatalf("late decision: %+v, %v", got, err)
+	}
+	saved, err := f.store.Approval(ctx, ap.ID())
+	if err != nil || saved.State != plugin.ApprovalExpired || saved.DecidedAt.IsZero() {
+		t.Fatalf("persisted approval: %+v, %v", saved, err)
+	}
+	got, err = f.service.DecideForApp(ctx, user.App, ap.ID(), false, "", "")
+	if !errors.Is(err, plugin.ErrDecided) || got == nil || got.State != plugin.ApprovalExpired {
+		t.Fatalf("second decision: %+v, %v", got, err)
+	}
+	again, err := f.store.Approval(ctx, ap.ID())
+	if err != nil || again.Version() != saved.Version() {
+		t.Fatalf("second decision rewrote approval: %+v, %v", again, err)
+	}
+	if n := f.runtime.calls.Load(); n != 0 {
+		t.Errorf("expired tool ran %d times", n)
+	}
+	if n, err := f.queue.Purge(ctx, "app:"+user.App); err != nil || n != 1 {
+		t.Errorf("queued %d notices, %v; want one", n, err)
+	}
+}
+
+func TestMachineCancelApproval(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	f := newFixture(t)
+	f.add(t, "demo", "echo")
+	f.echoPolicy(t, plugin.Ask)
+	c := user
+	c.Agent = "machine"
+	id := f.askEcho(t, c, "")
+	for _, other := range []plugins.Caller{
+		user,
+		{App: c.App, User: c.User, Agent: "another"},
+		{App: c.App, User: "another", Agent: c.Agent},
+		{App: "another", User: c.User, Agent: c.Agent},
+	} {
+		if _, err := f.service.CancelApproval(ctx, other, id); !errors.Is(err, plugin.ErrNotFound) {
+			t.Fatalf("unexpected access for %+v: %v", other, err)
+		}
+	}
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Go(func() {
+			r, err := f.service.CancelApproval(ctx, c, id)
+			if err != nil || r.State != plugin.ApprovalCancelled || r.Tool != "demo__echo" || r.Result != nil {
+				t.Errorf("withdrawal: %+v, %v", r, err)
+			}
+		})
+	}
+	wg.Wait()
+	if _, err := f.service.Decide(ctx, user, id, true, ""); !errors.Is(err, plugin.ErrDecided) {
+		t.Fatalf("late approval: %v", err)
+	}
+	if _, err := f.service.DecideForApp(ctx, c.App, id, true, "", "app"); !errors.Is(err, plugin.ErrDecided) {
+		t.Fatalf("late app approval: %v", err)
+	}
+	if r, err := f.service.Receipt(ctx, c, id); err != nil || r.State != plugin.ApprovalCancelled {
+		t.Fatalf("receipt: %+v, %v", r, err)
+	}
+	if n, err := f.queue.Purge(ctx, "app:"+user.App); err != nil || n != 2 {
+		t.Fatalf("queued %d notices, %v; want one request and one withdrawal", n, err)
+	}
+	if got := f.runtime.calls.Load(); got != 0 {
+		t.Fatalf("withdrew but ran %d times", got)
+	}
+	next := f.askEcho(t, c, "")
+	if next == id {
+		t.Fatal("fresh call reused a withdrawn ticket")
+	}
+	if _, err := f.service.Decide(ctx, user, next, true, ""); err != nil || f.runtime.calls.Load() != 1 {
+		t.Fatalf("fresh call: %v", err)
+	}
+	if _, err := f.service.CancelApproval(ctx, c, next); !errors.Is(err, plugin.ErrDecided) {
+		t.Fatalf("late cancellation: %v", err)
+	}
+	if _, err := f.service.CancelApproval(ctx, c, f.askEcho(t, c, "demo")); !errors.Is(err, plugin.ErrNotFound) {
+		t.Fatalf("withdrew a non-aggregate ticket: %v", err)
+	}
+}
+
+func TestCancelApprovalRacesDecision(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	f := newFixture(t)
+	f.add(t, "demo", "echo")
+	f.echoPolicy(t, plugin.Ask)
+	c := user
+	c.Agent = "machine"
+	id := f.askEcho(t, c, "")
+	var withdraw, decide error
+	var wg sync.WaitGroup
+	wg.Go(func() { _, withdraw = f.service.CancelApproval(ctx, c, id) })
+	wg.Go(func() { _, decide = f.service.Decide(ctx, user, id, true, "") })
+	wg.Wait()
+	r, err := f.service.Receipt(ctx, c, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls := f.runtime.calls.Load()
+	switch {
+	case withdraw == nil && errors.Is(decide, plugin.ErrDecided) && r.State == plugin.ApprovalCancelled && calls == 0:
+	case decide == nil && errors.Is(withdraw, plugin.ErrDecided) && r.State == plugin.ApprovalDone && calls == 1:
+	default:
+		t.Fatalf("withdrawal %v, decision %v, receipt %+v, executions %d", withdraw, decide, r, calls)
+	}
+}

@@ -342,7 +342,7 @@ func (s *Store) SaveInstall(ctx context.Context, in *plugin.Install) error {
 	args := cask.Args{
 		"id": in.ID(), "app": in.App, "scope": string(in.Scope), "owner": in.Owner, "plugin": in.PluginID, "version": in.Version,
 		"enabled": in.Enabled, "options": cask.JSON[map[string]any]{V: in.Options}, "perms": cask.JSON[map[string]plugin.Permission]{V: in.Permissions},
-		"agents_default": in.AgentsDefault, "agents": cask.JSON[map[string]bool]{V: in.Agents}, "revision": in.Root.Next(),
+		"agents_default": in.AgentsDefault, "agents": cask.JSON[map[string]bool]{V: in.Agents}, "revision": in.Next(),
 		"prev": in.Root.Version(), "created": in.CreatedAt, "updated": in.UpdatedAt,
 	}
 	if in.Root.Version() == 0 {
@@ -503,31 +503,33 @@ func (s *Store) FinishAuthState(ctx context.Context, state, installID string, re
 // Approvals.
 
 type approvalPO struct {
-	ID        string          `db:"id"`
-	App       string          `db:"app_id"`
-	InstallID string          `db:"install_id"`
-	PluginID  string          `db:"plugin_id"`
-	Tool      string          `db:"tool"`
-	Endpoint  string          `db:"endpoint"`
-	Call      json.RawMessage `db:"call"`
-	Digest    string          `db:"digest"`
-	Caller    string          `db:"caller_id"`
-	Owner     string          `db:"owner_id"`
-	State     string          `db:"state"`
-	Reason    string          `db:"reason"`
-	Result    []byte          `db:"result"`
-	DecidedBy string          `db:"decided_by"`
-	Revision  int64           `db:"revision"`
-	CreatedAt time.Time       `db:"created_at"`
-	DecidedAt sql.NullTime    `db:"decided_at"`
-	ExpiresAt time.Time       `db:"expires_at"`
+	ID              string          `db:"id"`
+	App             string          `db:"app_id"`
+	InstallID       string          `db:"install_id"`
+	InstallRevision int64           `db:"install_revision"`
+	PluginID        string          `db:"plugin_id"`
+	Tool            string          `db:"tool"`
+	Endpoint        string          `db:"endpoint"`
+	Call            json.RawMessage `db:"call"`
+	Digest          string          `db:"digest"`
+	Caller          string          `db:"caller_id"`
+	Owner           string          `db:"owner_id"`
+	State           string          `db:"state"`
+	Reason          string          `db:"reason"`
+	Result          []byte          `db:"result"`
+	DecidedBy       string          `db:"decided_by"`
+	Revision        int64           `db:"revision"`
+	CreatedAt       time.Time       `db:"created_at"`
+	DecidedAt       sql.NullTime    `db:"decided_at"`
+	ExpiresAt       time.Time       `db:"expires_at"`
 }
 
-const approvalColumns = "id, app_id, install_id, plugin_id, tool, endpoint, call, digest, caller_id, owner_id, state, reason, result, decided_by, revision, created_at, decided_at, expires_at"
+const approvalColumns = "id, app_id, install_id, install_revision, plugin_id, tool, endpoint, call, digest, caller_id, owner_id, state, reason, result, decided_by, revision, created_at, decided_at, expires_at"
 
 func (po approvalPO) domain() *plugin.Approval {
 	return &plugin.Approval{
-		Root: writ.LoadRoot(po.ID, po.Revision), App: po.App, InstallID: po.InstallID, PluginID: po.PluginID, Tool: po.Tool,
+		Root: writ.LoadRoot(po.ID, po.Revision), App: po.App, InstallID: po.InstallID, InstallRevision: po.InstallRevision,
+		PluginID: po.PluginID, Tool: po.Tool,
 		Endpoint: po.Endpoint, Call: po.Call, Digest: po.Digest, Caller: po.Caller, Owner: po.Owner, State: plugin.ApprovalState(po.State),
 		Reason: po.Reason, Result: po.Result, DecidedBy: po.DecidedBy, CreatedAt: po.CreatedAt.UTC(), DecidedAt: timeOf(po.DecidedAt),
 		ExpiresAt: po.ExpiresAt.UTC(),
@@ -542,11 +544,11 @@ func (s *Store) SaveApproval(ctx context.Context, a *plugin.Approval) error {
 	args := cask.Args{
 		"id": a.ID(), "app": a.App, "install": a.InstallID, "plugin": a.PluginID, "tool": a.Tool, "endpoint": a.Endpoint,
 		"call": string(a.Call), "digest": a.Digest, "caller": a.Caller, "owner": a.Owner, "state": string(a.State), "reason": a.Reason,
-		"result": result, "decided_by": a.DecidedBy, "revision": a.Root.Next(), "prev": a.Root.Version(), "created": a.CreatedAt,
-		"decided": nullTime(a.DecidedAt), "expires": a.ExpiresAt,
+		"result": result, "decided_by": a.DecidedBy, "revision": a.Next(), "prev": a.Version(), "created": a.CreatedAt,
+		"decided": nullTime(a.DecidedAt), "expires": a.ExpiresAt, "install_revision": a.InstallRevision,
 	}
-	if a.Root.Version() == 0 {
-		if _, err := s.db.Exec(ctx, `INSERT INTO approvals (`+approvalColumns+`) VALUES (@id, @app, @install, @plugin, @tool, @endpoint,
+	if a.Version() == 0 {
+		if _, err := s.db.Exec(ctx, `INSERT INTO approvals (`+approvalColumns+`) VALUES (@id, @app, @install, @install_revision, @plugin, @tool, @endpoint,
 			CAST(@call AS jsonb), @digest, @caller, @owner, @state, @reason, CAST(@result AS jsonb), @decided_by, @revision, @created, @decided, @expires)`, args); err != nil {
 			return err
 		}
@@ -557,7 +559,7 @@ func (s *Store) SaveApproval(ctx context.Context, a *plugin.Approval) error {
 			return err
 		}
 		if n, _ := res.RowsAffected(); n == 0 {
-			return writ.Conflict("approval", a.ID(), a.Root.Version())
+			return writ.Conflict("approval", a.ID(), a.Version())
 		}
 	}
 	writ.Track(ctx, a)
@@ -580,9 +582,11 @@ func (s *Store) Approval(ctx context.Context, id string) (*plugin.Approval, erro
 	return s.approval(ctx, "WHERE id = @id", cask.Args{"id": id})
 }
 
-func (s *Store) FindApproval(ctx context.Context, caller, endpoint, digest string) (*plugin.Approval, error) {
-	return s.approval(ctx, "WHERE caller_id = @caller AND endpoint = @endpoint AND digest = @digest ORDER BY created_at DESC LIMIT 1",
-		cask.Args{"caller": caller, "endpoint": endpoint, "digest": digest})
+func (s *Store) FindApproval(ctx context.Context, key plugins.ApprovalKey) (*plugin.Approval, error) {
+	return s.approval(ctx, `WHERE app_id = @app AND install_id = @install AND install_revision = @revision
+		AND caller_id = @caller AND endpoint = @endpoint AND digest = @digest ORDER BY created_at DESC LIMIT 1`,
+		cask.Args{"app": key.App, "install": key.InstallID, "revision": key.InstallRevision,
+			"caller": key.Caller, "endpoint": key.Endpoint, "digest": key.Digest})
 }
 
 func (s *Store) Approvals(ctx context.Context, f plugins.ApprovalFilter) ([]*plugin.Approval, error) {
@@ -624,9 +628,13 @@ func (s *Store) StaleApprovals(ctx context.Context, before time.Time, limit int)
 	return out, err
 }
 
-func (s *Store) LockCall(ctx context.Context, caller, endpoint, digest string) error {
-	_, err := s.db.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended(@key, 0))",
-		cask.Args{"key": "berth.approval\x1f" + caller + "\x1f" + endpoint + "\x1f" + digest})
+func (s *Store) LockCall(ctx context.Context, key plugins.ApprovalKey) error {
+	raw, err := json.Marshal(key)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended(@key, 0))",
+		cask.Args{"key": "berth.approval\x1f" + string(raw)})
 	return err
 }
 

@@ -125,14 +125,29 @@ func TestApprovals(t *testing.T) {
 	}
 	a := plugin.NewApproval("a1", plugin.Approval{
 		App: "app", InstallID: "i1", PluginID: "demo", Tool: "wipe", Call: json.RawMessage(`{"tool":"demo__wipe"}`),
-		Digest: "d1", Caller: "machine_1", Owner: "u1",
+		Digest: "d1", Caller: "machine_1", Owner: "u1", InstallRevision: 1,
 	}, json.RawMessage(`{}`), now, time.Hour)
 	if err := s.SaveApproval(ctx, a); err != nil {
 		t.Fatal(err)
 	}
-	found, err := s.FindApproval(ctx, "machine_1", "", "d1")
-	if err != nil || found.ID() != "a1" || found.State != plugin.ApprovalPending {
+	key := plugins.ApprovalKey{App: "app", InstallID: "i1", InstallRevision: 1, Caller: "machine_1", Digest: "d1"}
+	found, err := s.FindApproval(ctx, key)
+	if err != nil || found.ID() != "a1" || found.State != plugin.ApprovalPending || found.InstallRevision != 1 {
 		t.Fatalf("FindApproval: %+v %v", found, err)
+	}
+	for _, change := range []func(*plugins.ApprovalKey){
+		func(k *plugins.ApprovalKey) { k.App = "another" },
+		func(k *plugins.ApprovalKey) { k.InstallID = "another" },
+		func(k *plugins.ApprovalKey) { k.InstallRevision++ },
+		func(k *plugins.ApprovalKey) { k.Caller = "another" },
+		func(k *plugins.ApprovalKey) { k.Endpoint = "demo" },
+		func(k *plugins.ApprovalKey) { k.Digest = "another" },
+	} {
+		other := key
+		change(&other)
+		if _, err := s.FindApproval(ctx, other); !errors.Is(err, plugin.ErrNotFound) {
+			t.Fatalf("approval matched another call %+v: %v", other, err)
+		}
 	}
 	pending, err := s.Approvals(ctx, plugins.ApprovalFilter{App: "app", Owner: "u1", State: plugin.ApprovalPending, Limit: 10})
 	if err != nil || len(pending) != 1 {
@@ -194,17 +209,19 @@ func TestLocksAndStaleApprovals(t *testing.T) {
 			}
 			return err
 		},
-		"call": func(ctx context.Context) error { return s.LockCall(ctx, "machine_1", "", "d1") },
+		"call": func(ctx context.Context) error {
+			return s.LockCall(ctx, plugins.ApprovalKey{App: "app", InstallID: "i1", InstallRevision: 1, Caller: "machine_1", Digest: "d1"})
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			err := s.Tx(ctx, func(ctx context.Context) error {
-				if err := lock(ctx); err != nil {
+			err := s.Tx(ctx, func(tx context.Context) error {
+				if err := lock(tx); err != nil {
 					return err
 				}
-				wait, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond) // not joining ctx's transaction
+				wait, cancel := context.WithTimeout(ctx, 300*time.Millisecond) // separate from the first transaction
 				defer cancel()
 				errc := make(chan error, 1)
-				go func() { errc <- s.Tx(wait, func(ctx context.Context) error { return lock(ctx) }) }()
+				go func() { errc <- s.Tx(wait, lock) }()
 				if err := <-errc; err == nil {
 					t.Error("a second transaction took the lock")
 				}
