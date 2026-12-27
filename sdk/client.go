@@ -4,7 +4,7 @@
 //   - Dial calls berth's API over gRPC: PluginService as a user, with the
 //     user's own ward access token through AsUser, and, with
 //     ClientConfig.AdminKey, AdminService as the app's backend.
-//   - Publish hands an app event to the remote plugins that subscribe to
+//   - Publish hands an app event to hosted and remote plugins that subscribe to
 //     it; Decide approves or denies an agent's call as the app.
 //   - Webhooks verifies and decodes berth's webhooks to the backend, with
 //     the types of github.com/luminyra/berth/event.
@@ -112,9 +112,8 @@ type Event struct {
 	Data any
 }
 
-// Publish hands an event to the remote plugins of its users that
-// subscribe to it, and returns its ID and how many installs it was queued
-// for.
+// Publish queues an event for subscribed hosted and remote installs of the
+// named users and organization. It returns the event ID and install count.
 func (c *Client) Publish(ctx context.Context, e Event) (id string, queued int, err error) {
 	data := ""
 	if e.Data != nil {
