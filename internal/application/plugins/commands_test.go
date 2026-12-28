@@ -78,7 +78,7 @@ func TestCommandValidationRejectsBeforeStore(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := Caller{App: "app", User: "u1"}
-	b := Bridge{PageGrant: PageGrant{App: "app", User: "u1", InstallID: "i1", PluginID: "p1", PageID: "main", Version: "1.0.0"}}
+	b := Bridge{App: "app", User: "u1", InstallID: "i1", PluginID: "p1", PageID: "main", Version: "1.0.0"}
 
 	cases := []struct {
 		name string
