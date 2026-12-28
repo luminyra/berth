@@ -6,6 +6,12 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-29
+
+Released as `v0.4.0`.
+
+- Add configurable app enrollment and scoped, cursor-paginated approval queries.
+
 ## [0.3.0, api 0.2.0, sdk 0.3.0] - 2026-12-28
 
 Released as `v0.3.0`, `api/v0.2.0` and `sdk/v0.3.0`.
