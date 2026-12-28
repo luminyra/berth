@@ -2,8 +2,8 @@ github.com/golang/protobuf v1.5.4 h1:i7eJL8qZTpSEXOPTxNKhASYpMn+8e5Q6AdndVa1dWek
 github.com/golang/protobuf v1.5.4/go.mod h1:lnTiLA8Wa4RWRcIUkrtSVa5nRhsEGBg48fD6rSs7xps=
 github.com/google/go-cmp v0.7.0 h1:wk8382ETsv4JYUZwIsn6YpYiWiBsYLSJiTsyBybVuN8=
 github.com/google/go-cmp v0.7.0/go.mod h1:pXiqmnSA92OHEEa9HXL2W4E7lf9JzCmGVUdgjX3N/iU=
-github.com/luminyra/berth/api v0.2.0 h1:a8xMhZXWlnCJXbXRyXOgFydwYdJyFU5mWUI4vaxdfDA=
-github.com/luminyra/berth/api v0.2.0/go.mod h1:5oKj8G+nCYGCiu21c/q1PAtgZ+RB/1AqFzPjybuIFWw=
+github.com/luminyra/berth/api v0.3.0 h1:L/f2Hkyt3s48RRkEjv3Jw5Rio/F/AZorGFlroqv6KUw=
+github.com/luminyra/berth/api v0.3.0/go.mod h1:5oKj8G+nCYGCiu21c/q1PAtgZ+RB/1AqFzPjybuIFWw=
 github.com/luminyra/berth/event v0.1.0 h1:PxYejM7jhKKzr/SPZK/HR0A5rcouS2IK73qNt1Vqh6Q=
 github.com/luminyra/berth/event v0.1.0/go.mod h1:KXGb1C83q8M0VyKfACDbTMYWJub3EBkTm/iRSbLpQ8Y=
 github.com/luminyra/coll v0.1.2 h1:B5M4L97SoAKq3v9c8dU8gbfcUUCKtajZwD79IwZM+Hw=

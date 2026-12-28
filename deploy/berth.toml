@@ -25,6 +25,14 @@ frame_ancestors = []
 # with Standard Webhooks secrets; sent to, and checked, only when enabled.
 # webhook = { enabled = true, url = "http://host.docker.internal:3000/hooks/berth", secrets = ["whsec_..."] }
 
+# Optional app enrollment. On an already active console app, explicitly set
+# enrollment_role = "berth_enroll"
+# enrollment_targets = ["ward-app-id-for-this-workload"]
+# Deploy a separate [[apps]] spec for each target with its own id and settings:
+# requires_enrollment = true
+# Leave this option unset for existing static apps. See README.md for the
+# complete two-app example and the order to roll it out across replicas.
+
 # The operators who run the market: berth admin-key -name ops -operator.
 # operators = [{ name = "ops", id = "", hash = "" }]
 

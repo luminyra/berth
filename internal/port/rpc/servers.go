@@ -182,11 +182,14 @@ func (s *PluginServer) ListApprovals(ctx context.Context, r *pluginv1.ListApprov
 	if err != nil {
 		return nil, err
 	}
-	state := plugin.ApprovalPending
-	if r.GetAll() {
-		state = ""
+	q, err := approvalQuery(r.GetState(), r.GetCallerId(), r.GetCursor(), r.GetLimit())
+	if err != nil {
+		return nil, err
 	}
-	list, err := s.Plugins.Approvals(ctx, c, state, int(r.GetLimit()))
+	if q.State == "" && !r.GetAll() {
+		q.State = plugin.ApprovalPending
+	}
+	list, err := s.Plugins.Approvals(ctx, c, q)
 	if err != nil {
 		return nil, err
 	}
@@ -437,7 +440,11 @@ func (s *AdminServer) ListAppApprovals(ctx context.Context, r *pluginv1.ListAppA
 	if err != nil {
 		return nil, err
 	}
-	list, err := s.Plugins.AppApprovals(ctx, k.App, plugins.ApprovalFilter{State: approvalStateFrom(r.GetState()), Limit: int(r.GetLimit())})
+	q, err := approvalQuery(r.GetState(), r.GetCallerId(), r.GetCursor(), r.GetLimit())
+	if err != nil {
+		return nil, err
+	}
+	list, err := s.Plugins.AppApprovals(ctx, k.App, q)
 	if err != nil {
 		return nil, err
 	}

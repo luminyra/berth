@@ -80,6 +80,37 @@ The user's agents, ward machines whose tokens name their owner, then call `calc_
 
 berth is stateless apart from PostgreSQL and its blob store (a [silo](https://github.com/luminyra/silo) bucket, or a directory for one replica). Replicas share the call budget and the OpenSandbox cache through PostgreSQL.
 
+### Activating an app from Deck
+
+A deployment may delegate activation of specific workload apps to humans signed in through a designated Ward app. Existing static app configurations remain active by default. Berth's verifier still trusts only explicitly configured Ward audiences. Each target uses its own deployment-supplied plugin policy, credentials, callback URLs and webhook settings.
+
+After upgrading all replicas, configure the controller and new workload app on every replica. Replace both example IDs with the actual Ward app IDs. Assign the dedicated role to the enrolling human in the controller app. This role is independent of app administration and marketplace operations.
+
+~~~toml
+[[apps]]
+id = "deck-operations"
+enrollment_role = "berth_enroll"
+enrollment_targets = ["shop-workload"]
+
+[[apps]]
+id = "shop-workload"
+requires_enrollment = true
+plugins = "closed"
+default_permission = "deny"
+~~~
+
+The activation API does not create a Ward app, accept secrets or copy another app's settings. Enabling a closed catalog does not approve plugins. Configure any needed Ward machine-owner lookup key, callback origins, app backend keys, per-app OAuth registrations and webhook secrets in the deployment. If the optional Ward owner lookup client is enabled, the existing rule requiring each app's own Ward secret key still applies.
+
+| Request with the controller's Ward user token | Result |
+| --- | --- |
+| GET /v1/console/me | Optional `canEnroll: true` indicates this session may check its delegated targets. |
+| GET /v1/console/enrollments?app_id=shop-workload | JSON fields `app_id`, `enabled` and `can_enroll`. A dormant target returns false and true respectively. An already active target returns true and false. |
+| POST /v1/console/enrollments with `{"app_id":"shop-workload"}` | HTTP 201 with `enabled: true` and `can_enroll: false` after PostgreSQL records the activation. A duplicate or an already-active static target returns 409 and changes nothing. |
+
+The human must have the configured app role in the controller audience. Organization roles, target-app roles, machines and API keys do not grant enrollment authority. Unknown targets and targets outside the explicit delegation receive the same 403. A 403 does not establish whether another tenant is active. API clients should treat a missing endpoint on an older server as unsupported.
+
+All replicas read activation by Ward issuer and app ID on workload RPCs, the console and MCP endpoints. The first activation records the controller app, Ward user and timestamp. A database failure blocks gated calls. Existing static apps perform no enrollment read. Use a new workload ID for a dormant spec. This is a one-way onboarding operation, not a freeze of an existing tenant's installed plugins, queued jobs or webhooks. Removing its spec from **all** replicas removes its trusted audience. Restoring the same spec with the same issuer and app ID reuses the activation record. Shared page framing origins continue to be a deployment-wide CSP setting.
+
 ### Running multiple replicas
 
 Use the same database schema, blob bucket, signing and sealing keys, app policies, OAuth registrations, rate settings and OpenSandbox endpoint on each replica.
@@ -269,6 +300,8 @@ Three services, over gRPC and HTTP/JSON ([api/proto](api/proto)). HTTP errors ar
 | ListInstallTools | `GET /v1/installs/{install_id}/tools`, with each tool's effective permission |
 | ListApprovals, DecideApproval | `GET /v1/approvals`, `POST /v1/approvals/{approval_id}:decide` |
 | OpenPage | `POST /v1/installs/{install_id}/pages/{page_id}:open` |
+
+Approval lists accept an exact `callerId` and an approval `state`. Personal requests default to pending unless `all=true` or `state` is set. App-wide requests default to every state. Each page holds up to 200 records (100 by default), newest first. Pass `nextCursor` back as `cursor` with the same filters and identity to continue. An empty or absent `nextCursor` ends the list when `paginationSupported` is true. Older servers omit this flag and may ignore the new filters.
 
 **BridgeService**, for pages (bridge token): `GET`/`PUT /v1/bridge/options` and `POST /v1/bridge/tools/{tool}:call`.
 

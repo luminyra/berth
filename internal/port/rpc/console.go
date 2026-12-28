@@ -15,28 +15,33 @@ import (
 
 // ConsoleRoles is configured separately for each trusted Ward audience.
 // Empty role names disable the corresponding delegation.
-type ConsoleRoles struct{ Admin, Operator string }
-
-type consoleUser struct {
-	App      string   `json:"appId"`
-	User     string   `json:"userId"`
-	Org      string   `json:"organizationId"`
-	OrgRoles []string `json:"organizationRoles"`
-	Admin    bool     `json:"admin"`
-	Operator bool     `json:"operator"`
+type ConsoleRoles struct {
+	Admin, Operator, EnrollmentRole string
+	EnrollmentTargets               []string
 }
 
-func (a Auth) consoleUser(id ward.Identity) (consoleUser, error) {
+type consoleUser struct {
+	App       string   `json:"appId"`
+	User      string   `json:"userId"`
+	Org       string   `json:"organizationId"`
+	OrgRoles  []string `json:"organizationRoles"`
+	Admin     bool     `json:"admin"`
+	Operator  bool     `json:"operator"`
+	CanEnroll bool     `json:"canEnroll,omitempty"`
+}
+
+func (a Auth) consoleUser(ctx context.Context, id ward.Identity) (consoleUser, error) {
 	if id.UserID == "" || id.IsMachine() {
 		return consoleUser{}, errNotUser
 	}
-	if !slices.Contains(a.Apps, id.AppID) {
-		return consoleUser{}, errNoApp
+	if err := a.requireApp(ctx, id.AppID); err != nil {
+		return consoleUser{}, err
 	}
 	roles := a.ConsoleRoles[id.AppID]
 	return consoleUser{App: id.AppID, User: id.UserID, Org: id.OrganizationID, OrgRoles: append([]string{}, id.OrganizationRoles...),
-		Admin:    roles.Admin != "" && slices.Contains(id.Roles, roles.Admin),
-		Operator: roles.Operator != "" && slices.Contains(id.Roles, roles.Operator)}, nil
+		CanEnroll: roles.EnrollmentRole != "" && len(roles.EnrollmentTargets) > 0 && slices.Contains(id.Roles, roles.EnrollmentRole),
+		Admin:     roles.Admin != "" && slices.Contains(id.Roles, roles.Admin),
+		Operator:  roles.Operator != "" && slices.Contains(id.Roles, roles.Operator)}, nil
 }
 
 // Console delegates only interactive operations. The gateway still decodes
@@ -56,9 +61,13 @@ func (a Auth) Console(next http.Handler) http.Handler {
 			return
 		}
 		id, _ := ward.FromContext(ctx) //nolint:contextcheck // Ward derives the verified identity from r.Context().
-		u, err := a.consoleUser(id)
+		u, err := a.consoleUser(r.Context(), id)
 		if err != nil {
 			trans.WriteError(w, r, err)
+			return
+		}
+		if route == "enrollments" {
+			a.enrollment(w, r, u)
 			return
 		}
 		if route == "me" && r.Method == http.MethodGet {

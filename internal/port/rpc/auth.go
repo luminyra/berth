@@ -9,7 +9,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"log/slog"
-	"slices"
 	"strings"
 
 	"github.com/luminyra/berth/internal/adapter/machines"
@@ -73,6 +72,7 @@ type Auth struct {
 	// Apps are the app IDs berth serves.
 	Apps         []string
 	ConsoleRoles map[string]ConsoleRoles
+	Enrollments  Enrollments
 	// Verifier checks ward's access tokens and, with gateway secrets, the
 	// identity headers quay signs.
 	Verifier *ward.Verifier
@@ -165,7 +165,7 @@ func (a Auth) Caller(ctx context.Context) (plugins.Caller, error) {
 		return plugins.Caller{}, errNotUser
 	}
 	id, ok := ward.FromContext(ctx)
-	if !ok || !slices.Contains(a.Apps, id.AppID) {
+	if !ok {
 		return plugins.Caller{}, errNoApp
 	}
 	return a.CallerOf(ctx, id)
@@ -173,6 +173,9 @@ func (a Auth) Caller(ctx context.Context) (plugins.Caller, error) {
 
 // CallerOf returns the caller a ward identity names.
 func (a Auth) CallerOf(ctx context.Context, id ward.Identity) (plugins.Caller, error) {
+	if err := a.requireApp(ctx, id.AppID); err != nil {
+		return plugins.Caller{}, err
+	}
 	c := plugins.Caller{App: id.AppID, User: id.UserID, Org: id.OrganizationID, OrgRoles: id.OrganizationRoles}
 	if !id.IsMachine() {
 		return c, nil
@@ -195,8 +198,11 @@ func (a Auth) CallerOf(ctx context.Context, id ward.Identity) (plugins.Caller, e
 // Admin returns the app whose admin key made a call.
 func (a Auth) Admin(ctx context.Context) (Key, error) {
 	k, ok := ctx.Value(keyKey{}).(Key)
-	if !ok || k.App == "" || !slices.Contains(a.Apps, k.App) {
+	if !ok || k.App == "" {
 		return Key{}, errNotAdmin
+	}
+	if err := a.requireApp(ctx, k.App); err != nil {
+		return Key{}, err
 	}
 	return k, nil
 }
@@ -213,8 +219,11 @@ func (a Auth) Operator(ctx context.Context) (Key, error) {
 // Page returns the page grant of a call made with a bridge token.
 func (a Auth) Page(ctx context.Context) (plugins.Bridge, error) {
 	c, ok := ctx.Value(bridgeKey{}).(*seal.Claims)
-	if !ok || !slices.Contains(a.Apps, c.Tenant) {
+	if !ok {
 		return plugins.Bridge{}, errNotBridge
+	}
+	if err := a.requireApp(ctx, c.Tenant); err != nil {
+		return plugins.Bridge{}, err
 	}
 	return BridgeOf(c)
 }

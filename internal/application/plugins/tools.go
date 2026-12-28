@@ -6,13 +6,10 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"encoding/json/jsontext"
-	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"maps"
 	"slices"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -248,23 +245,6 @@ func (s *Service) target(ctx context.Context, c Caller, in *plugin.Install, v pl
 		t.Package = func(ctx context.Context) (Package, error) { return s.Package(ctx, v) }
 	}
 	return t, nil
-}
-
-// Package reads a hosted version's tarball.
-func (s *Service) Package(ctx context.Context, v plugin.Version) (Package, error) {
-	r, _, err := s.o.Blobs.Get(ctx, packagePrefix(v)+"package.tgz")
-	if err != nil {
-		return Package{}, err
-	}
-	data, err := io.ReadAll(io.LimitReader(r, s.o.MaxPackage+1))
-	if err := errors.Join(err, r.Close()); err != nil {
-		return Package{}, err
-	}
-	integrity, err := plugin.VerifiedIntegrity(data, v.Integrity)
-	if err != nil {
-		return Package{}, err
-	}
-	return Package{PluginID: v.PluginID, Version: v.Version, Integrity: integrity, Tarball: data}, nil
 }
 
 // permission decides an entry's calls.
@@ -519,6 +499,9 @@ func (c *toolCache) get(key string, load func() ([]plugin.Tool, error)) ([]plugi
 
 // forget drops a plugin's lists.
 func (c *toolCache) forget(pluginID string) {
+	if c == nil {
+		return
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for k := range c.m {
@@ -530,6 +513,9 @@ func (c *toolCache) forget(pluginID string) {
 
 // forgetInstall drops an install's lists.
 func (c *toolCache) forgetInstall(installID string) {
+	if c == nil {
+		return
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for k := range c.m {
@@ -537,35 +523,4 @@ func (c *toolCache) forgetInstall(installID string) {
 			delete(c.m, k)
 		}
 	}
-}
-
-// ToolInfo is a tool as an install's owner sees it.
-type ToolInfo struct {
-	Name       string
-	Tool       plugin.Tool
-	Permission plugin.Permission
-}
-
-// InstallTools lists the tools an install serves and their effective
-// permissions.
-func (s *Service) InstallTools(ctx context.Context, c Caller, installID string) ([]ToolInfo, error) {
-	in, err := s.readable(ctx, c, installID)
-	if err != nil {
-		return nil, err
-	}
-	sv, err := s.active(ctx, in)
-	if err != nil {
-		return nil, err
-	}
-	tools, err := s.installTools(ctx, c, in, sv.version)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]ToolInfo, 0, len(tools))
-	for _, t := range tools {
-		e := entry{served: sv, tool: t}
-		out = append(out, ToolInfo{Name: plugin.Qualified(in.PluginID, t.Name), Tool: t, Permission: s.permission(c, e)})
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
-	return out, nil
 }

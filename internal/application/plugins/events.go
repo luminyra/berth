@@ -25,6 +25,9 @@ const (
 // notify tells the apps' backends of domain events, in the transaction of
 // ctx.
 func (s *Service) notify(ctx context.Context, events ...writ.Event) error {
+	if s.o.Notifier == nil || len(events) == 0 {
+		return nil
+	}
 	byApp := map[string][]Notice{}
 	var order []string
 	for _, e := range events {
@@ -87,29 +90,57 @@ func (e AppEvent) Validate() error {
 	)
 }
 
+// PublishEventRequest publishes an app event to subscribed installs.
+type PublishEventRequest struct {
+	Event AppEvent
+}
+
+// Validate checks the event payload and type.
+func (r PublishEventRequest) Validate() error {
+	if err := r.Event.Validate(); err != nil {
+		return errs.Wrap(plugin.ErrInvalid, err.Error(), errs.Public.Attr(err.Error()))
+	}
+	if !plugin.ValidEvent(r.Event.Type) || strings.HasSuffix(r.Event.Type, "*") {
+		return plugin.Invalid("type", "must be an event type, such as message.created")
+	}
+	if len(r.Event.Data) > 0 && !json.Valid(r.Event.Data) {
+		return plugin.Invalid("data", "must be JSON")
+	}
+	return nil
+}
+
+// PublishedEvent is the outcome of PublishEvent.
+type PublishedEvent struct {
+	ID     string
+	Queued int
+}
+
+// DeliverHostedRequest delivers one queued app event to a hosted install.
+type DeliverHostedRequest struct {
+	InstallID string
+	Payload   json.RawMessage
+}
+
+// Validate checks the request.
+func (r DeliverHostedRequest) Validate() error {
+	return veto.Field("install_id", r.InstallID, veto.Required)
+}
+
 // PublishEvent delivers an app event to the installs that subscribe to
 // it, returning its ID and the number queued. Hosted events and signed
 // webhooks are enqueued in one transaction.
 func (s *Service) PublishEvent(ctx context.Context, e AppEvent) (string, int, error) {
+	res, err := s.commands().publishEvent.Handle(ctx, PublishEventRequest{Event: e})
+	return res.ID, res.Queued, err
+}
+
+func (s *Service) handlePublishEvent(ctx context.Context, r PublishEventRequest) (PublishedEvent, error) {
+	e := r.Event
 	if e.ID == "" {
 		e.ID = s.o.IDs.New()
 	}
-	n, err := s.publish(ctx, e)
-	return e.ID, n, err
-}
-
-func (s *Service) publish(ctx context.Context, e AppEvent) (int, error) {
-	if err := e.Validate(); err != nil {
-		return 0, errs.Wrap(plugin.ErrInvalid, err.Error(), errs.Public.Attr(err.Error()))
-	}
-	if !plugin.ValidEvent(e.Type) || strings.HasSuffix(e.Type, "*") {
-		return 0, plugin.Invalid("type", "must be an event type, such as message.created")
-	}
-	if len(e.Data) > 0 && !json.Valid(e.Data) {
-		return 0, plugin.Invalid("data", "must be JSON")
-	}
 	if s.o.Hooks == nil {
-		return 0, nil
+		return PublishedEvent{ID: e.ID}, nil
 	}
 	var owners []Owner
 	for _, u := range e.Users {
@@ -119,89 +150,94 @@ func (s *Service) publish(ctx context.Context, e AppEvent) (int, error) {
 		owners = append(owners, Owner{Scope: plugin.OrgScope, ID: e.Org})
 	}
 	if len(owners) == 0 {
-		return 0, nil
+		return PublishedEvent{ID: e.ID}, nil
 	}
 	installs, err := s.o.Store.Installs(ctx, e.App, owners...)
 	if err != nil {
-		return 0, err
+		return PublishedEvent{ID: e.ID}, err
 	}
 	if len(e.Data) == 0 {
 		e.Data = nil // An omitted payload is encoded as null.
 	}
 	payload, err := json.Marshal(e)
 	if err != nil {
-		return 0, err
+		return PublishedEvent{ID: e.ID}, err
 	}
 	installs = slices.DeleteFunc(installs, func(in *plugin.Install) bool { return !in.Enabled })
-	n := 0
-	err = s.o.Store.Tx(ctx, func(ctx context.Context) error {
-		list, err := s.served(ctx, e.App, installs)
-		if err != nil {
-			return err
-		}
-		var deliveries []HookDelivery
-		for _, sv := range list {
-			m := sv.version.Manifest
-			events := m.Events
-			if m.Runtime == plugin.Remote {
-				if m.Hooks == nil {
-					continue
-				}
-				events = m.Hooks.Events
-			}
-			if !subscribes(events, e.Type) {
+	list, err := s.served(ctx, e.App, installs)
+	if err != nil {
+		return PublishedEvent{ID: e.ID}, err
+	}
+	var deliveries []HookDelivery
+	for _, sv := range list {
+		m := sv.version.Manifest
+		events := m.Events
+		if m.Runtime == plugin.Remote {
+			if m.Hooks == nil {
 				continue
 			}
-			deliveries = append(deliveries, HookDelivery{
-				InstallID: sv.install.ID(), Hosted: m.Runtime == plugin.Hosted,
-				Type: e.Type, Payload: payload,
-			})
+			events = m.Hooks.Events
 		}
-		n = len(deliveries)
-		return s.o.Hooks.Deliver(ctx, deliveries...)
-	})
-	return n, err
+		if !subscribes(events, e.Type) {
+			continue
+		}
+		deliveries = append(deliveries, HookDelivery{
+			InstallID: sv.install.ID(), Hosted: m.Runtime == plugin.Hosted,
+			Type: e.Type, Payload: payload,
+		})
+	}
+	if err := s.o.Hooks.Deliver(ctx, deliveries...); err != nil {
+		return PublishedEvent{ID: e.ID}, err
+	}
+	return PublishedEvent{ID: e.ID, Queued: len(deliveries)}, nil
 }
 
 // DeliverHosted rechecks the destination on every attempt. Uninstalled,
 // disabled and no-longer-subscribed installs drop their queued events.
 // Only the install ID in the queue selects the cell.
 func (s *Service) DeliverHosted(ctx context.Context, installID string, payload json.RawMessage) error {
+	_, err := s.commands().deliverHosted.Handle(ctx, DeliverHostedRequest{
+		InstallID: installID, Payload: payload,
+	})
+	return err
+}
+
+func (s *Service) handleDeliverHosted(ctx context.Context, r DeliverHostedRequest) (struct{}, error) {
 	var e AppEvent
-	if err := json.Unmarshal(payload, &e); err != nil {
-		return err
+	if err := json.Unmarshal(r.Payload, &e); err != nil {
+		return struct{}{}, err
 	}
-	in, err := s.o.Store.Install(ctx, installID)
+	in, err := s.o.Store.Install(ctx, r.InstallID)
 	if errors.Is(err, plugin.ErrNotFound) {
-		return nil
+		return struct{}{}, nil
 	}
 	if err != nil {
-		return err
+		return struct{}{}, err
 	}
 	owner := in.Scope == plugin.UserScope && slices.Contains(e.Users, in.Owner) ||
 		in.Scope == plugin.OrgScope && in.Owner == e.Org
 	if !in.Enabled || e.App != in.App || !owner {
-		return nil
+		return struct{}{}, nil
 	}
 	list, err := s.served(ctx, in.App, []*plugin.Install{in})
 	if err != nil {
-		return err
+		return struct{}{}, err
 	}
 	if len(list) == 0 {
-		return nil
+		return struct{}{}, nil
 	}
 	v := list[0].version
 	if v.Manifest.Runtime != plugin.Hosted || !subscribes(v.Manifest.Events, e.Type) {
-		return nil
+		return struct{}{}, nil
 	}
 	if s.o.HostedEvent == nil {
-		return plugin.ErrUnavailable
+		return struct{}{}, plugin.ErrUnavailable
 	}
 	t, err := s.target(ctx, Caller{App: in.App}, in, v)
 	if err != nil {
-		return err
+		return struct{}{}, err
 	}
-	return s.o.HostedEvent(ctx, t, payload)
+	return struct{}{}, s.o.HostedEvent(ctx, t, r.Payload)
 }
 
 // subscribes reports whether events take typ, exactly or by a prefix
@@ -213,37 +249,4 @@ func subscribes(events []string, typ string) bool {
 		}
 		return e == typ
 	})
-}
-
-// Hook is where an install's plugin takes app events.
-type Hook struct {
-	URL    string
-	Secret string // opened
-	Events []string
-}
-
-// HookOf returns the hook of an install, at the version it runs, for the
-// dispatcher of app events. It fails with ErrNotFound when the install is
-// gone, disabled, or its plugin no longer takes events.
-func (s *Service) HookOf(ctx context.Context, installID string) (Hook, error) {
-	in, err := s.o.Store.Install(ctx, installID)
-	if err != nil {
-		return Hook{}, err
-	}
-	sv, err := s.active(ctx, in)
-	if errors.Is(err, plugin.ErrDisabledInstall) || errors.Is(err, plugin.ErrNotAllowed) || errors.Is(err, plugin.ErrNotApproved) {
-		return Hook{}, plugin.ErrNotFound
-	}
-	if err != nil {
-		return Hook{}, err
-	}
-	v := sv.version
-	if v.Manifest.Runtime != plugin.Remote || v.Manifest.Hooks == nil || v.HookSecret == "" {
-		return Hook{}, plugin.ErrNotFound
-	}
-	secret, err := s.o.Sealer.Open(v.HookSecret, "hook:"+v.Manifest.ID+"@"+v.Manifest.Version)
-	if err != nil {
-		return Hook{}, err
-	}
-	return Hook{URL: v.Manifest.Hooks.URL, Secret: secret, Events: v.Manifest.Hooks.Events}, nil
 }

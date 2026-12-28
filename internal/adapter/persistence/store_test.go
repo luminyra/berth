@@ -149,7 +149,7 @@ func TestApprovals(t *testing.T) {
 			t.Fatalf("approval matched another call %+v: %v", other, err)
 		}
 	}
-	pending, err := s.Approvals(ctx, plugins.ApprovalFilter{App: "app", Owner: "u1", State: plugin.ApprovalPending, Limit: 10})
+	pending, err := s.Approvals(ctx, plugins.ApprovalFilter{App: "app", Owners: []string{"u1"}, State: plugin.ApprovalPending, Limit: 10})
 	if err != nil || len(pending) != 1 {
 		t.Fatalf("Approvals: %v %v", pending, err)
 	}

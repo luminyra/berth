@@ -3,7 +3,7 @@ module github.com/luminyra/berth/sdk
 go 1.27
 
 require (
-	github.com/luminyra/berth/api v0.2.0
+	github.com/luminyra/berth/api v0.3.0
 	github.com/luminyra/berth/event v0.1.0
 	github.com/luminyra/hail v0.10.0
 	github.com/luminyra/resil v0.8.1

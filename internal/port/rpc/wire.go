@@ -191,9 +191,17 @@ func approvalOf(a *plugin.Approval) *pluginv1.Approval {
 	}
 }
 
-func approvalsOf(list []*plugin.Approval) *pluginv1.ListApprovalsResponse {
-	out := &pluginv1.ListApprovalsResponse{}
-	for _, a := range list {
+func approvalQuery(state pluginv1.ApprovalState, caller, cursor string, limit int32) (plugins.ApprovalQuery, error) {
+	q := plugins.ApprovalQuery{State: approvalStateFrom(state), CallerID: caller, Cursor: cursor, Limit: int(limit)}
+	if q.State == "" && state != pluginv1.ApprovalState_APPROVAL_STATE_UNSPECIFIED {
+		return q, plugin.Invalid("state", "unknown approval state")
+	}
+	return q, nil
+}
+
+func approvalsOf(page plugins.ApprovalPage) *pluginv1.ListApprovalsResponse {
+	out := &pluginv1.ListApprovalsResponse{NextCursor: page.Next, PaginationSupported: true}
+	for _, a := range page.Items {
 		out.Approvals = append(out.Approvals, approvalOf(a))
 	}
 	return out

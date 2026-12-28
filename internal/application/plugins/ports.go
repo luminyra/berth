@@ -101,10 +101,13 @@ type ApprovalKey struct {
 
 // ApprovalFilter selects approvals.
 type ApprovalFilter struct {
-	App   string
-	Owner string
-	State plugin.ApprovalState
-	Limit int
+	App        string
+	Owners     []string
+	CallerID   string
+	State      plugin.ApprovalState
+	BeforeTime time.Time
+	BeforeID   string
+	Limit      int
 }
 
 // AuthState is an OAuth sign-in in progress.

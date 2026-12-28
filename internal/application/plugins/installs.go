@@ -73,29 +73,87 @@ func (r UninstallRequest) Validate() error {
 	return veto.Field("install_id", r.InstallID, veto.Required)
 }
 
-// InstallInfo is an install with what its owner sees of it.
-type InstallInfo struct {
-	Install *plugin.Install
-	Version plugin.Version
-	// Credentials names the credentials that are set.
-	Credentials []string
-	// SignedIn reports an OAuth sign-in.
-	SignedIn bool
+// SetCredentialRequest stores a sealed credential on an install.
+type SetCredentialRequest struct {
+	Caller    Caller
+	InstallID string
+	Name      string
+	Value     string
+}
+
+// Validate checks the request.
+func (r SetCredentialRequest) Validate() error {
+	if err := veto.All(
+		veto.Field("install_id", r.InstallID, veto.Required),
+		veto.Field("name", r.Name, veto.Required),
+	); err != nil {
+		return err
+	}
+	if r.Value == "" || len(r.Value) > 16<<10 {
+		return plugin.Invalid("value", "must be 1 to 16384 bytes")
+	}
+	return nil
+}
+
+// DeleteCredentialRequest deletes a credential or OAuth sign-in from an install.
+type DeleteCredentialRequest struct {
+	Caller    Caller
+	InstallID string
+	Name      string
+}
+
+// Validate checks the request.
+func (r DeleteCredentialRequest) Validate() error {
+	return veto.All(
+		veto.Field("install_id", r.InstallID, veto.Required),
+		veto.Field("name", r.Name, veto.Required),
+	)
+}
+
+// StartAuthorizationRequest initiates an OAuth sign-in for a remote install.
+type StartAuthorizationRequest struct {
+	Caller    Caller
+	InstallID string
+	ReturnURL string
+}
+
+// Validate checks the request.
+func (r StartAuthorizationRequest) Validate() error {
+	return veto.Field("install_id", r.InstallID, veto.Required)
+}
+
+// CompleteAuthorizationRequest finishes an OAuth callback.
+type CompleteAuthorizationRequest struct {
+	State   string
+	Code    string
+	Failure string
+}
+
+type finishAuthorizationCmd struct {
+	state AuthState
+	login pendingLogin
+	token Token
+	check func(context.Context) (OAuthTarget, error)
+}
+
+type renewTokenCmd struct {
+	installID string
+	target    OAuthTarget
 }
 
 // Install installs a plugin.
 func (s *Service) Install(ctx context.Context, r InstallRequest) (*plugin.Install, error) {
-	return s.install.Handle(ctx, r)
+	return s.commands().install.Handle(ctx, r)
 }
 
 // UpdateInstall changes an install.
 func (s *Service) UpdateInstall(ctx context.Context, r UpdateRequest) (*plugin.Install, error) {
-	return s.update.Handle(ctx, r)
+	return s.commands().update.Handle(ctx, r)
 }
 
 // Uninstall removes an install, with its credentials and approvals.
 func (s *Service) Uninstall(ctx context.Context, r UninstallRequest) error {
-	_, err := s.uninstall.Handle(ctx, r)
+	_, err := s.commands().uninstall.Handle(ctx, r)
 	return err
 }
 
@@ -185,48 +243,27 @@ func (s *Service) handleUpdate(ctx context.Context, r UpdateRequest) (*plugin.In
 	if err := s.o.Store.SaveInstall(ctx, in); err != nil {
 		return nil, err
 	}
-	s.tools.forget(in.PluginID)
 	s.audit(ctx, AuditEvent{App: c.App, ActorKind: actorKind(c), ActorID: c.Actor(), Action: "install.update",
 		Resource: "install", ResourceID: in.ID(), Outcome: "success", Attrs: map[string]any{"plugin": in.PluginID, "version": in.Version, "enabled": in.Enabled}})
 	return in, nil
 }
 
-func (s *Service) handleUninstall(ctx context.Context, r UninstallRequest) (struct{}, error) {
+func (s *Service) handleUninstall(ctx context.Context, r UninstallRequest) (string, error) {
 	c := r.Caller
 	in, err := s.changeable(ctx, c, r.InstallID)
 	if err != nil {
-		return struct{}{}, err
+		return "", err
 	}
 	in.Remove(c.Actor(), s.now())
 	if err := s.o.Store.DeleteApprovals(ctx, in.ID()); err != nil {
-		return struct{}{}, err
+		return "", err
 	}
 	if err := s.o.Store.DeleteInstall(ctx, in); err != nil {
-		return struct{}{}, err
+		return "", err
 	}
-	s.tools.forget(in.PluginID)
 	s.audit(ctx, AuditEvent{App: c.App, ActorKind: actorKind(c), ActorID: c.Actor(), Action: "install.delete",
 		Resource: "install", ResourceID: in.ID(), Outcome: "success", Attrs: map[string]any{"plugin": in.PluginID}})
-	return struct{}{}, nil
-}
-
-// readable returns an install the caller may see: their own, or their
-// organization's.
-func (s *Service) readable(ctx context.Context, c Caller, id string) (*plugin.Install, error) {
-	in, err := s.o.Store.Install(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-	if in.App != c.App {
-		return nil, plugin.ErrNotFound
-	}
-	switch {
-	case in.Scope == plugin.UserScope && in.Owner == c.User && c.User != "":
-	case in.Scope == plugin.OrgScope && in.Owner == c.Org && c.Org != "":
-	default:
-		return nil, plugin.ErrNotFound
-	}
-	return in, nil
+	return in.PluginID, nil
 }
 
 // changeable returns an install the caller may change: their own, or, for
@@ -242,112 +279,56 @@ func (s *Service) changeable(ctx context.Context, c Caller, id string) (*plugin.
 	return in, nil
 }
 
-// ListInstalls lists the caller's installs and their organization's.
-func (s *Service) ListInstalls(ctx context.Context, c Caller) ([]InstallInfo, error) {
-	owners := s.owners(c)
-	if len(owners) == 0 {
-		return nil, nil
-	}
-	installs, err := s.o.Store.Installs(ctx, c.App, owners...)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]InstallInfo, 0, len(installs))
-	for _, in := range installs {
-		info, err := s.info(ctx, in)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, info)
-	}
-	return out, nil
-}
-
-// GetInstall returns one of the caller's installs.
-func (s *Service) GetInstall(ctx context.Context, c Caller, id string) (InstallInfo, error) {
-	in, err := s.readable(ctx, c, id)
-	if err != nil {
-		return InstallInfo{}, err
-	}
-	return s.info(ctx, in)
-}
-
-func (s *Service) info(ctx context.Context, in *plugin.Install) (InstallInfo, error) {
-	v, err := s.o.Store.Version(ctx, in.PluginID, in.Version)
-	if err != nil {
-		return InstallInfo{}, err
-	}
-	creds, err := s.o.Store.Credentials(ctx, in.ID())
-	if err != nil {
-		return InstallInfo{}, err
-	}
-	info := InstallInfo{Install: in, Version: v}
-	for name := range creds {
-		if name == plugin.OAuthName {
-			if v.Manifest.NeedsSignIn() {
-				t, err := s.openToken(in.ID(), creds[name])
-				info.SignedIn = err == nil && t.Access != "" && t.matches(OAuthTarget{App: in.App, Plugin: in.PluginID, Server: v.Manifest.Server}) && (s.fresh(t) || t.Refresh != "")
-			}
-			continue
-		}
-		info.Credentials = append(info.Credentials, name)
-	}
-	slices.Sort(info.Credentials)
-	return info, nil
-}
-
-// owners are whose installs serve the caller: their own, then their
-// organization's.
-func (s *Service) owners(c Caller) []Owner {
-	var owners []Owner
-	if c.User != "" {
-		owners = append(owners, Owner{Scope: plugin.UserScope, ID: c.User})
-	}
-	if c.Org != "" {
-		owners = append(owners, Owner{Scope: plugin.OrgScope, ID: c.Org})
-	}
-	return owners
-}
-
 // SetCredential keeps a credential of an install, sealed.
 func (s *Service) SetCredential(ctx context.Context, c Caller, installID, name, value string) error {
-	in, err := s.changeable(ctx, c, installID)
+	_, err := s.commands().setCredential.Handle(ctx, SetCredentialRequest{
+		Caller: c, InstallID: installID, Name: name, Value: value,
+	})
+	return err
+}
+
+func (s *Service) handleSetCredential(ctx context.Context, r SetCredentialRequest) (string, error) {
+	c := r.Caller
+	in, err := s.changeable(ctx, c, r.InstallID)
 	if err != nil {
-		return err
+		return "", err
 	}
 	v, err := s.o.Store.Version(ctx, in.PluginID, in.Version)
 	if err != nil {
-		return err
+		return "", err
 	}
-	if _, ok := v.Manifest.Credential(name); !ok {
-		return plugin.Invalid("name", "the plugin takes no credential "+name)
+	if _, ok := v.Manifest.Credential(r.Name); !ok {
+		return "", plugin.Invalid("name", "the plugin takes no credential "+r.Name)
 	}
-	if value == "" || len(value) > 16<<10 {
-		return plugin.Invalid("value", "must be 1 to 16384 bytes")
+	if err := s.o.Store.SetCredential(ctx, in.ID(), r.Name, s.o.Sealer.Seal(r.Value, credentialAD(in.ID(), r.Name))); err != nil {
+		return "", err
 	}
-	if err := s.o.Store.SetCredential(ctx, in.ID(), name, s.o.Sealer.Seal(value, credentialAD(in.ID(), name))); err != nil {
-		return err
-	}
-	s.tools.forget(in.PluginID)
 	s.audit(ctx, AuditEvent{App: c.App, ActorKind: actorKind(c), ActorID: c.Actor(), Action: "credential.set",
-		Resource: "install", ResourceID: in.ID(), Outcome: "success", Attrs: map[string]any{"name": name}})
-	return nil
+		Resource: "install", ResourceID: in.ID(), Outcome: "success", Attrs: map[string]any{"name": r.Name}})
+	return in.PluginID, nil
 }
 
 // DeleteCredential forgets a credential, or the OAuth sign-in under the
 // name "oauth".
 func (s *Service) DeleteCredential(ctx context.Context, c Caller, installID, name string) error {
-	in, err := s.changeable(ctx, c, installID)
+	_, err := s.commands().deleteCredential.Handle(ctx, DeleteCredentialRequest{
+		Caller: c, InstallID: installID, Name: name,
+	})
+	return err
+}
+
+func (s *Service) handleDeleteCredential(ctx context.Context, r DeleteCredentialRequest) (string, error) {
+	c := r.Caller
+	in, err := s.changeable(ctx, c, r.InstallID)
 	if err != nil {
-		return err
+		return "", err
 	}
-	if err := s.o.Store.DeleteCredential(ctx, in.ID(), name); err != nil {
-		return err
+	if err := s.o.Store.DeleteCredential(ctx, in.ID(), r.Name); err != nil {
+		return "", err
 	}
-	s.tools.forget(in.PluginID)
 	s.audit(ctx, AuditEvent{App: c.App, ActorKind: actorKind(c), ActorID: c.Actor(), Action: "credential.delete",
-		Resource: "install", ResourceID: in.ID(), Outcome: "success", Attrs: map[string]any{"name": name}})
-	return nil
+		Resource: "install", ResourceID: in.ID(), Outcome: "success", Attrs: map[string]any{"name": r.Name}})
+	return in.PluginID, nil
 }
 
 func credentialAD(installID, name string) string { return "credential:" + installID + ":" + name }
@@ -387,10 +368,17 @@ type pendingLogin struct {
 // and returns the URL to open. The sign-in returns to returnURL, which
 // must start with one of the app's return URLs.
 func (s *Service) StartAuthorization(ctx context.Context, c Caller, installID, returnURL string) (string, error) {
+	return s.commands().startAuthorization.Handle(ctx, StartAuthorizationRequest{
+		Caller: c, InstallID: installID, ReturnURL: returnURL,
+	})
+}
+
+func (s *Service) handleStartAuthorization(ctx context.Context, r StartAuthorizationRequest) (string, error) {
+	c := r.Caller
 	if s.o.OAuth == nil || s.o.CallbackURL == "" {
 		return "", errs.Wrap(plugin.ErrUnsupported, "OAuth sign-ins are not configured")
 	}
-	in, err := s.changeable(ctx, c, installID)
+	in, err := s.changeable(ctx, c, r.InstallID)
 	if err != nil {
 		return "", err
 	}
@@ -398,7 +386,7 @@ func (s *Service) StartAuthorization(ctx context.Context, c Caller, installID, r
 	if err != nil {
 		return "", err
 	}
-	if returnURL != "" && !policy.allowsReturn(returnURL) {
+	if r.ReturnURL != "" && !policy.allowsReturn(r.ReturnURL) {
 		return "", plugin.Invalid("return_url", "is not one of the app's return URLs")
 	}
 	sv, err := s.permitted(ctx, in, in.Version)
@@ -419,7 +407,7 @@ func (s *Service) StartAuthorization(ctx context.Context, c Caller, installID, r
 		return "", err
 	}
 	err = s.o.Store.SaveAuthState(ctx, AuthState{
-		State: state, InstallID: in.ID(), App: c.App, User: c.User, ReturnURL: returnURL,
+		State: state, InstallID: in.ID(), App: c.App, User: c.User, ReturnURL: r.ReturnURL,
 		Flow: sealed, ExpiresAt: s.now().Add(signInTTL),
 	})
 	return u, err
@@ -463,7 +451,13 @@ func returnURLAllowed(raw, prefix string) bool {
 // CompleteAuthorization finishes a sign-in from the authorization server's
 // callback and returns where to send the browser.
 func (s *Service) CompleteAuthorization(ctx context.Context, state, code, failure string) (*url.URL, error) {
-	st, err := s.o.Store.TakeAuthState(ctx, state)
+	return s.commands().completeAuthorization.Handle(ctx, CompleteAuthorizationRequest{
+		State: state, Code: code, Failure: failure,
+	})
+}
+
+func (s *Service) handleCompleteAuthorization(ctx context.Context, r CompleteAuthorizationRequest) (*url.URL, error) {
+	st, err := s.o.Store.TakeAuthState(ctx, r.State)
 	if err != nil {
 		return nil, errs.Wrap(plugin.ErrAuthorization, "unknown sign-in state")
 	}
@@ -485,11 +479,11 @@ func (s *Service) CompleteAuthorization(ctx context.Context, state, code, failur
 	if !s.now().Before(st.ExpiresAt) {
 		return back("expired"), errs.Wrap(plugin.ErrAuthorization, "the sign-in expired")
 	}
-	if failure != "" || code == "" {
-		return back("denied"), errs.Wrap(plugin.ErrAuthorization, "the authorization server refused: "+failure)
+	if r.Failure != "" || r.Code == "" {
+		return back("denied"), errs.Wrap(plugin.ErrAuthorization, "the authorization server refused: "+r.Failure)
 	}
 	var login pendingLogin
-	if err := s.openOAuth(st.Flow, "oauth-flow:"+state, &login); err != nil || login.Flow == nil || s.o.OAuth == nil {
+	if err := s.openOAuth(st.Flow, "oauth-flow:"+r.State, &login); err != nil || login.Flow == nil || s.o.OAuth == nil {
 		return back("failed"), plugin.ErrAuthorization
 	}
 	in, err := s.o.Store.Install(ctx, st.InstallID)
@@ -510,34 +504,39 @@ func (s *Service) CompleteAuthorization(ctx context.Context, state, code, failur
 	if _, err := check(ctx); err != nil {
 		return back("failed"), err
 	}
-	tok, err := s.o.OAuth.Exchange(ctx, login.Flow, code)
+	tok, err := s.o.OAuth.Exchange(ctx, login.Flow, r.Code)
 	if err != nil {
 		return back("failed"), errs.Wrap(plugin.ErrAuthorization, err.Error())
 	}
 	// Do not hold a database connection while the provider is responding.
-	err = s.o.Store.Tx(ctx, func(ctx context.Context) error {
-		if err := s.o.Store.FinishAuthState(ctx, state, st.InstallID, login.Revision); err != nil {
-			if errors.Is(err, plugin.ErrNotFound) {
-				return plugin.ErrAuthorization
-			}
-			return err
-		}
-		target, err := check(ctx)
-		if err != nil {
-			return err
-		}
-		if !tok.matches(target) {
-			return plugin.ErrAuthorization
-		}
-		return s.saveToken(ctx, st.InstallID, tok)
-	})
-	if err != nil {
+	if _, err := s.commands().finishAuthorization.Handle(ctx, finishAuthorizationCmd{
+		state: st, login: login, token: tok, check: check,
+	}); err != nil {
 		return back("failed"), err
 	}
-	s.tools.forgetInstall(st.InstallID)
-	s.audit(ctx, AuditEvent{App: st.App, ActorKind: "user", ActorID: st.User, Action: "install.sign_in",
-		Resource: "install", ResourceID: st.InstallID, Outcome: "success"})
 	return back("ok"), nil
+}
+
+func (s *Service) handleFinishAuthorization(ctx context.Context, r finishAuthorizationCmd) (struct{}, error) {
+	if err := s.o.Store.FinishAuthState(ctx, r.state.State, r.state.InstallID, r.login.Revision); err != nil {
+		if errors.Is(err, plugin.ErrNotFound) {
+			return struct{}{}, plugin.ErrAuthorization
+		}
+		return struct{}{}, err
+	}
+	target, err := r.check(ctx)
+	if err != nil {
+		return struct{}{}, err
+	}
+	if !r.token.matches(target) {
+		return struct{}{}, plugin.ErrAuthorization
+	}
+	if err := s.saveToken(ctx, r.state.InstallID, r.token); err != nil {
+		return struct{}{}, err
+	}
+	s.audit(ctx, AuditEvent{App: r.state.App, ActorKind: "user", ActorID: r.state.User, Action: "install.sign_in",
+		Resource: "install", ResourceID: r.state.InstallID, Outcome: "success"})
+	return struct{}{}, nil
 }
 
 // sealOAuth keeps the JSON for flows and tokens inside the sealing boundary.
@@ -639,40 +638,38 @@ func (s *Service) token(ctx context.Context, installID string, sealed map[string
 // renewToken renews an install's OAuth tokens under its sign-in's row lock,
 // unless they were renewed meanwhile.
 func (s *Service) renewToken(ctx context.Context, installID string, target OAuthTarget) (string, error) {
-	var access string
-	err := s.o.Store.Tx(ctx, func(ctx context.Context) error {
-		sealed, err := s.o.Store.LockCredential(ctx, installID, plugin.OAuthName)
-		if errors.Is(err, plugin.ErrNotFound) {
-			return errSignInExpired("signed out")
-		}
-		if err != nil {
-			return err
-		}
-		t, err := s.openToken(installID, sealed)
-		if err != nil {
-			return err
-		}
-		if !t.matches(target) {
-			return errSignInExpired("the plugin authorization changed")
-		}
-		if s.fresh(t) {
-			access = t.Access
-			return nil
-		}
-		if t.Refresh == "" {
-			return errSignInExpired("the sign-in expired")
-		}
-		nt, err := s.o.OAuth.Refresh(ctx, t)
-		if err != nil {
-			return errSignInExpired("refresh: " + err.Error())
-		}
-		if err := s.saveToken(ctx, installID, nt); err != nil {
-			return err
-		}
-		access = nt.Access
-		return nil
-	})
-	return access, err
+	return s.commands().renewToken.Handle(ctx, renewTokenCmd{installID: installID, target: target})
+}
+
+func (s *Service) handleRenewToken(ctx context.Context, r renewTokenCmd) (string, error) {
+	sealed, err := s.o.Store.LockCredential(ctx, r.installID, plugin.OAuthName)
+	if errors.Is(err, plugin.ErrNotFound) {
+		return "", errSignInExpired("signed out")
+	}
+	if err != nil {
+		return "", err
+	}
+	t, err := s.openToken(r.installID, sealed)
+	if err != nil {
+		return "", err
+	}
+	if !t.matches(r.target) {
+		return "", errSignInExpired("the plugin authorization changed")
+	}
+	if s.fresh(t) {
+		return t.Access, nil
+	}
+	if t.Refresh == "" {
+		return "", errSignInExpired("the sign-in expired")
+	}
+	nt, err := s.o.OAuth.Refresh(ctx, t)
+	if err != nil {
+		return "", errSignInExpired("refresh: " + err.Error())
+	}
+	if err := s.saveToken(ctx, r.installID, nt); err != nil {
+		return "", err
+	}
+	return nt.Access, nil
 }
 
 // mergeOptions sets options over the defaults the manifest declares.

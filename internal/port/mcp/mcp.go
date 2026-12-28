@@ -26,7 +26,7 @@ type Handler struct {
 	Verifier *ward.Verifier
 	// Apps are the apps berth serves.
 	Apps []string
-	// Caller finds the caller of a ward identity.
+	// Caller checks enrollment and finds the caller of a Ward identity.
 	Caller func(ctx context.Context, id ward.Identity) (plugins.Caller, error)
 	Logger *slog.Logger
 }

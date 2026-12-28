@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"mime"
 	"net/url"
 	"path"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/luminyra/berth/internal/domain/plugin"
 	"github.com/luminyra/errs"
+	"github.com/luminyra/veto"
 )
 
 // registry is a registry.json: magpie's market list, with berth's own
@@ -85,30 +87,128 @@ type SyncResult struct {
 	Skipped []string
 }
 
+// AddSourceRequest adds a plugin registry source.
+type AddSourceRequest struct {
+	Source plugin.Source
+}
+
+// Validate checks the source URLs.
+func (r AddSourceRequest) Validate() error { return r.Source.Validate() }
+
+// RemoveSourceRequest stops syncing a registry source.
+type RemoveSourceRequest struct {
+	SourceID string
+}
+
+// Validate checks the request.
+func (r RemoveSourceRequest) Validate() error {
+	return veto.Field("source_id", r.SourceID, veto.Required)
+}
+
+// SyncSourceRequest syncs one registry source.
+type SyncSourceRequest struct {
+	SourceID string
+}
+
+// Validate checks the request.
+func (r SyncSourceRequest) Validate() error {
+	return veto.Field("source_id", r.SourceID, veto.Required)
+}
+
+// SyncAllRequest syncs every configured registry source.
+type SyncAllRequest struct{}
+
+// ImportPackageRequest imports a hosted plugin version from a tarball.
+type ImportPackageRequest struct {
+	PluginID  string
+	Tarball   []byte
+	Integrity string
+	Approve   bool
+}
+
+// AddRemotePluginRequest adds a remote plugin version from its manifest.
+type AddRemotePluginRequest struct {
+	PluginID string
+	Version  string
+	Manifest json.RawMessage
+	Approve  bool
+}
+
+// Validate checks the request.
+func (r AddRemotePluginRequest) Validate() error {
+	if len(r.Manifest) == 0 {
+		return plugin.BadManifest("a remote plugin needs its manifest")
+	}
+	return nil
+}
+
+// ReviewVersionRequest approves, rejects, or resets a plugin version's review.
+type ReviewVersionRequest struct {
+	PluginID string
+	Version  string
+	Review   plugin.Review
+	Note     string
+}
+
+// Validate checks the request.
+func (r ReviewVersionRequest) Validate() error {
+	if r.Review != plugin.Approved && r.Review != plugin.Rejected && r.Review != plugin.Pending {
+		return plugin.Invalid("review", "must be approved, rejected or pending")
+	}
+	return nil
+}
+
+// SetAppPluginRequest records an app's policy decision on a plugin.
+type SetAppPluginRequest struct {
+	AppPlugin plugin.AppPlugin
+}
+
+// Validate checks the tool permissions in the request.
+func (r SetAppPluginRequest) Validate() error {
+	for tool, p := range r.AppPlugin.Permissions {
+		if !plugin.ValidTool(tool) || p > plugin.Deny {
+			return plugin.Invalid("tool_permissions", "names a tool that is not valid")
+		}
+	}
+	return nil
+}
+
+type storeVersionCmd struct {
+	version plugin.Version
+	source  plugin.Source
+}
+
 // AddSource adds a registry.
 func (s *Service) AddSource(ctx context.Context, src plugin.Source) (plugin.Source, error) {
-	if err := src.Validate(); err != nil {
-		return src, err
-	}
+	return s.commands().addSource.Handle(ctx, AddSourceRequest{Source: src})
+}
+
+func (s *Service) handleAddSource(ctx context.Context, r AddSourceRequest) (plugin.Source, error) {
+	src := r.Source
 	src.ID = s.o.IDs.New()
 	return src, s.o.Store.SaveSource(ctx, &src)
 }
 
-// Sources lists the registries.
-func (s *Service) Sources(ctx context.Context) ([]plugin.Source, error) {
-	return s.o.Store.Sources(ctx)
-}
-
 // RemoveSource stops syncing a registry.
 func (s *Service) RemoveSource(ctx context.Context, id string) error {
-	return s.o.Store.DeleteSource(ctx, id)
+	_, err := s.commands().removeSource.Handle(ctx, RemoveSourceRequest{SourceID: id})
+	return err
+}
+
+func (s *Service) handleRemoveSource(ctx context.Context, r RemoveSourceRequest) (struct{}, error) {
+	return struct{}{}, s.o.Store.DeleteSource(ctx, r.SourceID)
 }
 
 // SyncAll syncs every registry, for the periodic job.
 func (s *Service) SyncAll(ctx context.Context) error {
+	_, err := s.commands().syncAll.Handle(ctx, SyncAllRequest{})
+	return err
+}
+
+func (s *Service) handleSyncAll(ctx context.Context, _ SyncAllRequest) (struct{}, error) {
 	sources, err := s.o.Store.Sources(ctx)
 	if err != nil {
-		return err
+		return struct{}{}, err
 	}
 	var failures []error
 	for _, src := range sources {
@@ -116,13 +216,17 @@ func (s *Service) SyncAll(ctx context.Context) error {
 			failures = append(failures, fmt.Errorf("source %s: %w", src.ID, err))
 		}
 	}
-	return errors.Join(failures...)
+	return struct{}{}, errors.Join(failures...)
 }
 
 // Sync reads a registry and adds the newest version of each entry that
 // berth does not have yet.
 func (s *Service) Sync(ctx context.Context, id string) (SyncResult, error) {
-	src, err := s.o.Store.Source(ctx, id)
+	return s.commands().syncSource.Handle(ctx, SyncSourceRequest{SourceID: id})
+}
+
+func (s *Service) handleSync(ctx context.Context, r SyncSourceRequest) (SyncResult, error) {
+	src, err := s.o.Store.Source(ctx, r.SourceID)
 	if err != nil {
 		return SyncResult{}, err
 	}
@@ -178,7 +282,7 @@ func (s *Service) syncEntry(ctx context.Context, src plugin.Source, e registryEn
 	case len(e.Providers) > 0:
 		return "", "model providers are not plugins berth serves"
 	case e.Runtime == string(plugin.Remote):
-		v, err := s.addRemote(ctx, e.ID, e.Version, e.Manifest, e.listing(), src, src.Trusted)
+		v, err := s.addRemote(ctx, e.ID, e.Version, e.Manifest, e.listing(), src, src.Trusted, true)
 		if errors.Is(err, plugin.ErrConflict) {
 			return "", ""
 		}
@@ -270,13 +374,20 @@ func resolveURL(base, ref string) (string, error) {
 
 // Import adds a version of a hosted plugin from its tarball.
 func (s *Service) Import(ctx context.Context, id string, tarball []byte, integrity string, approve bool) (plugin.Version, error) {
-	if int64(len(tarball)) > s.o.MaxPackage {
+	return s.commands().importPackage.Handle(ctx, ImportPackageRequest{
+		PluginID: id, Tarball: tarball, Integrity: integrity, Approve: approve,
+	})
+}
+
+func (s *Service) handleImport(ctx context.Context, r ImportPackageRequest) (plugin.Version, error) {
+	if int64(len(r.Tarball)) > s.o.MaxPackage {
 		return plugin.Version{}, plugin.Invalid("tarball", "is too large")
 	}
+	integrity := r.Integrity
 	if integrity == "" {
-		integrity = plugin.Integrity(tarball)
+		integrity = plugin.Integrity(r.Tarball)
 	}
-	return s.ingest(ctx, tarball, integrity, plugin.Listing{ID: id}, plugin.Source{}, approve)
+	return s.ingest(ctx, r.Tarball, integrity, plugin.Listing{ID: r.PluginID}, plugin.Source{}, r.Approve)
 }
 
 // ingest checks a package against its integrity, reads its manifest,
@@ -348,19 +459,26 @@ func (s *Service) ingest(ctx context.Context, tgz []byte, integrity string, list
 	return v, s.store(ctx, v, src)
 }
 
-// store adds the version and updates its plugin's entry.
+// store adds the version and updates its plugin's entry in a transaction.
 func (s *Service) store(ctx context.Context, v plugin.Version, src plugin.Source) error {
-	return s.o.Store.Tx(ctx, func(ctx context.Context) error {
-		if src.ID != "" {
-			if err := s.o.Store.LockSource(ctx, src); err != nil {
-				return err
-			}
-		}
-		if err := s.o.Store.AddVersion(ctx, v); err != nil {
+	_, err := s.commands().storeVersion.Handle(ctx, storeVersionCmd{version: v, source: src})
+	return err
+}
+
+func (s *Service) handleStoreVersion(ctx context.Context, r storeVersionCmd) (struct{}, error) {
+	return struct{}{}, s.persistVersion(ctx, r.version, r.source)
+}
+
+func (s *Service) persistVersion(ctx context.Context, v plugin.Version, src plugin.Source) error {
+	if src.ID != "" {
+		if err := s.o.Store.LockSource(ctx, src); err != nil {
 			return err
 		}
-		return s.refresh(ctx, v.PluginID, v.Manifest, src.ID)
-	})
+	}
+	if err := s.o.Store.AddVersion(ctx, v); err != nil {
+		return err
+	}
+	return s.refresh(ctx, v.PluginID, v.Manifest, src.ID)
 }
 
 // refresh rewrites a plugin's entry from its newest approved version, or
@@ -395,10 +513,16 @@ func (s *Service) refresh(ctx context.Context, id string, m *plugin.Manifest, so
 
 // AddRemote adds a version of a remote plugin from its manifest.
 func (s *Service) AddRemote(ctx context.Context, id, version string, manifest json.RawMessage, approve bool) (plugin.Version, error) {
-	return s.addRemote(ctx, id, version, manifest, plugin.Listing{ID: id}, plugin.Source{}, approve)
+	return s.commands().addRemote.Handle(ctx, AddRemotePluginRequest{
+		PluginID: id, Version: version, Manifest: manifest, Approve: approve,
+	})
 }
 
-func (s *Service) addRemote(ctx context.Context, id, version string, raw json.RawMessage, listing plugin.Listing, src plugin.Source, approve bool) (plugin.Version, error) {
+func (s *Service) handleAddRemote(ctx context.Context, r AddRemotePluginRequest) (plugin.Version, error) {
+	return s.addRemote(ctx, r.PluginID, r.Version, r.Manifest, plugin.Listing{ID: r.PluginID}, plugin.Source{}, r.Approve, false)
+}
+
+func (s *Service) addRemote(ctx context.Context, id, version string, raw json.RawMessage, listing plugin.Listing, src plugin.Source, approve, transactional bool) (plugin.Version, error) {
 	if len(raw) == 0 {
 		return plugin.Version{}, plugin.BadManifest("a remote plugin needs its manifest")
 	}
@@ -419,39 +543,36 @@ func (s *Service) addRemote(ctx context.Context, id, version string, raw json.Ra
 	if approve {
 		v.Review = plugin.Approved
 	}
-	return v, s.store(ctx, v, src)
+	if transactional {
+		return v, s.store(ctx, v, src)
+	}
+	return v, s.persistVersion(ctx, v, src)
 }
 
 // Review approves or rejects a version.
 func (s *Service) Review(ctx context.Context, id, version string, review plugin.Review, note string) (plugin.Version, error) {
-	if review != plugin.Approved && review != plugin.Rejected && review != plugin.Pending {
-		return plugin.Version{}, plugin.Invalid("review", "must be approved, rejected or pending")
-	}
-	err := s.o.Store.Tx(ctx, func(ctx context.Context) error {
-		if err := s.o.Store.SetReview(ctx, id, version, review, note); err != nil {
-			return err
-		}
-		return s.refresh(ctx, id, nil, "")
+	return s.commands().reviewVersion.Handle(ctx, ReviewVersionRequest{
+		PluginID: id, Version: version, Review: review, Note: note,
 	})
-	if err != nil {
+}
+
+func (s *Service) handleReview(ctx context.Context, r ReviewVersionRequest) (plugin.Version, error) {
+	if err := s.o.Store.SetReview(ctx, r.PluginID, r.Version, r.Review, r.Note); err != nil {
 		return plugin.Version{}, err
 	}
-	s.tools.forget(id)
-	return s.o.Store.Version(ctx, id, version)
-}
-
-// Versions lists a plugin's versions.
-func (s *Service) Versions(ctx context.Context, id string) ([]plugin.Version, error) {
-	return s.o.Store.Versions(ctx, id)
-}
-
-// Catalog lists every plugin.
-func (s *Service) Catalog(ctx context.Context) ([]plugin.Plugin, error) {
-	return s.o.Store.Plugins(ctx)
+	if err := s.refresh(ctx, r.PluginID, nil, ""); err != nil {
+		return plugin.Version{}, err
+	}
+	return s.o.Store.Version(ctx, r.PluginID, r.Version)
 }
 
 // SetAppPlugin records an app's decision on a plugin.
 func (s *Service) SetAppPlugin(ctx context.Context, a plugin.AppPlugin) (plugin.AppPlugin, error) {
+	return s.commands().setAppPlugin.Handle(ctx, SetAppPluginRequest{AppPlugin: a})
+}
+
+func (s *Service) handleSetAppPlugin(ctx context.Context, r SetAppPluginRequest) (plugin.AppPlugin, error) {
+	a := r.AppPlugin
 	if _, err := s.policy(a.App); err != nil {
 		return a, err
 	}
@@ -467,95 +588,18 @@ func (s *Service) SetAppPlugin(ctx context.Context, a plugin.AppPlugin) (plugin.
 			return a, plugin.ErrNotApproved
 		}
 	}
-	for tool, p := range a.Permissions {
-		if !plugin.ValidTool(tool) || p > plugin.Deny {
-			return a, plugin.Invalid("tool_permissions", "names a tool that is not valid")
-		}
-		if p == plugin.Unset {
-			delete(a.Permissions, tool)
+	if a.Permissions != nil {
+		a.Permissions = maps.Clone(a.Permissions)
+		for tool, p := range a.Permissions {
+			if p == plugin.Unset {
+				delete(a.Permissions, tool)
+			}
 		}
 	}
 	if err := s.o.Store.SaveAppPlugin(ctx, a); err != nil {
 		return a, err
 	}
-	s.tools.forget(a.PluginID)
 	return a, nil
-}
-
-// AppPlugins lists an app's decisions.
-func (s *Service) AppPlugins(ctx context.Context, app string) ([]plugin.AppPlugin, error) {
-	return s.o.Store.AppPlugins(ctx, app)
-}
-
-// allowed reports whether an app's users may install and use a plugin.
-func (s *Service) allowed(ctx context.Context, app, id string) (bool, error) {
-	policy, err := s.policy(app)
-	if err != nil {
-		return false, err
-	}
-	a, ok, err := s.o.Store.AppPlugin(ctx, app, id)
-	if err != nil {
-		return false, err
-	}
-	return policy.allows(a, ok), nil
-}
-
-// offered returns the version of a plugin that the app's users install:
-// the app's pinned one or the newest approved.
-func (s *Service) offered(ctx context.Context, app, id string) (plugin.Plugin, plugin.Version, error) {
-	ok, err := s.allowed(ctx, app, id)
-	if err != nil {
-		return plugin.Plugin{}, plugin.Version{}, err
-	}
-	if !ok {
-		return plugin.Plugin{}, plugin.Version{}, plugin.ErrNotAllowed
-	}
-	p, err := s.o.Store.Plugin(ctx, id)
-	if err != nil {
-		return p, plugin.Version{}, err
-	}
-	version := p.Latest
-	if a, ok, err := s.o.Store.AppPlugin(ctx, app, id); err != nil {
-		return p, plugin.Version{}, err
-	} else if ok && a.Pinned != "" {
-		version = a.Pinned
-	}
-	if version == "" {
-		return p, plugin.Version{}, plugin.ErrNotApproved
-	}
-	v, err := s.o.Store.Version(ctx, id, version)
-	if err != nil {
-		return p, v, err
-	}
-	if !v.Installable() {
-		return p, v, plugin.ErrNotApproved
-	}
-	return p, v, nil
-}
-
-// ListPlugins lists the plugins the caller's app offers.
-func (s *Service) ListPlugins(ctx context.Context, c Caller) ([]plugin.Plugin, error) {
-	all, err := s.o.Store.Plugins(ctx)
-	if err != nil {
-		return nil, err
-	}
-	var out []plugin.Plugin
-	for _, p := range all {
-		if _, v, err := s.offered(ctx, c.App, p.ID); err == nil {
-			p.Latest = v.Version
-			out = append(out, p)
-		}
-	}
-	return out, nil
-}
-
-// GetPlugin returns a plugin the app offers and the version installs get.
-func (s *Service) GetPlugin(ctx context.Context, c Caller, id string) (plugin.Plugin, plugin.Version, error) {
-	p, v, err := s.offered(ctx, c.App, id)
-	if errors.Is(err, plugin.ErrNotAllowed) || errors.Is(err, plugin.ErrNotApproved) {
-		err = plugin.ErrNotFound
-	}
-	return p, v, err
 }
 
 func packagePrefix(v plugin.Version) string {

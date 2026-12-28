@@ -137,12 +137,16 @@ type env struct {
 	ward     *ward
 	api      string
 	pages    string
+	grpcAddr string
+	config   string
 	operator string
 	admin    string
 	log      *logBuffer
 }
 
-func start(t *testing.T) *env {
+func start(t *testing.T) *env { return startConfigured(t, "", "") }
+
+func startConfigured(t *testing.T, controller, additional string) *env {
 	bun, err := exec.LookPath("bun")
 	if err != nil {
 		t.Skip("bun is not installed")
@@ -186,6 +190,8 @@ console_operator_role = "berth_operator"
 default_permission = "allow"
 return_urls = ["https://app.test/"]
 admin_keys = [%[3]s]
+%[14]s
+%[15]s
 
 [auth]
 issuer = %[4]q
@@ -227,12 +233,16 @@ allow = ["127.0.0.0/8"]
 [log]
 level = "debug"
 `, keys["operator"][1], appID, keys["admin"][1], issuer, w.url, casktest.URL(t, "BERTH_TEST_DATABASE_URL"), httpAddr, pagesAddr,
-		"1:"+safe.GenerateKey(), base64.StdEncoding.EncodeToString(bridge), filepath.Join(dir, "blobs"), bun, filepath.Join(dir, "cells"))
-	path := filepath.Join(dir, "berth.toml")
-	if err := os.WriteFile(path, []byte(config), 0o600); err != nil {
+		"1:"+safe.GenerateKey(), base64.StdEncoding.EncodeToString(bridge), filepath.Join(dir, "blobs"), bun, filepath.Join(dir, "cells"), controller, additional)
+	e := &env{t: t, ward: w, operator: keys["operator"][0], admin: keys["admin"][0], log: &logBuffer{}, config: config}
+	return runConfigured(t, e)
+}
+
+func runConfigured(t *testing.T, e *env) *env {
+	path := filepath.Join(t.TempDir(), "berth.toml")
+	if err := os.WriteFile(path, []byte(e.config), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	e := &env{t: t, ward: w, operator: keys["operator"][0], admin: keys["admin"][0], log: &logBuffer{}}
 	ctx, cancel := context.WithCancel(context.Background())
 	started := make(chan map[string]net.Addr, 1)
 	done := make(chan error, 1)
@@ -251,7 +261,7 @@ level = "debug"
 	})
 	select {
 	case a := <-started:
-		e.api, e.pages = "http://"+a["http"].String(), "http://"+a["pages"].String()
+		e.api, e.pages, e.grpcAddr = "http://"+a["http"].String(), "http://"+a["pages"].String(), a["grpc"].String()
 	case err := <-done:
 		done <- nil
 		t.Fatalf("berth did not start: %v\n%s", err, e.log.String())
@@ -582,6 +592,32 @@ func TestAgentCallsHostedAndRemotePlugins(t *testing.T) {
 	if denied.DecidedBy != user || *wiped != 1 {
 		t.Fatalf("admin denial %+v, wiped %d", denied, *wiped)
 	}
+
+	// The generated HTTP transcoder must bind callerId and state. The
+	// application console shares the keyset contract but not personal cursors.
+	var firstPage, secondPage, emptyPage struct {
+		Approvals []struct {
+			ID    string
+			State string
+		}
+		NextCursor          string
+		PaginationSupported bool
+	}
+	e.call("GET", "/v1/approvals?all=true&callerId="+agent+"&limit=1", userToken, nil, 200, &firstPage)
+	e.call("GET", "/v1/approvals?all=true&callerId="+agent+"&limit=1&cursor="+firstPage.NextCursor, userToken, nil, 200, &secondPage)
+	if len(firstPage.Approvals) != 1 || firstPage.NextCursor == "" || !firstPage.PaginationSupported || len(secondPage.Approvals) != 1 || secondPage.NextCursor != "" || !secondPage.PaginationSupported || firstPage.Approvals[0].ID == secondPage.Approvals[0].ID {
+		t.Fatalf("HTTP approval pages: %+v %+v", firstPage, secondPage)
+	}
+	e.call("GET", "/v1/console/app/approvals?callerId=absent", adminToken, nil, 200, &emptyPage)
+	if len(emptyPage.Approvals) != 0 || !emptyPage.PaginationSupported {
+		t.Fatalf("absent caller: %+v", emptyPage)
+	}
+	e.call("GET", "/v1/approvals?state=APPROVAL_STATE_DENIED&callerId="+agent, userToken, nil, 200, &approvals)
+	if len(approvals.Approvals) != 1 || approvals.Approvals[0].State != "APPROVAL_STATE_DENIED" {
+		t.Fatalf("state binding: %+v", approvals)
+	}
+	e.call("GET", "/v1/console/app/approvals?callerId="+agent+"&cursor="+firstPage.NextCursor, adminToken, nil, 400, nil)
+	e.call("GET", "/v1/console/app/approvals?callerId="+agent, userToken, nil, 403, nil)
 
 	var refusal struct {
 		State  string

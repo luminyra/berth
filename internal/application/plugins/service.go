@@ -9,12 +9,12 @@ import (
 	"errors"
 	"log/slog"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/luminyra/berth/internal/domain/plugin"
 	"github.com/luminyra/conc"
 	"github.com/luminyra/errs"
-	"github.com/luminyra/writ"
 )
 
 // Caller is who calls a use case: a user of an app, or one of its
@@ -111,10 +111,9 @@ type Options struct {
 type Service struct {
 	o Options
 
-	install   writ.Command[InstallRequest, *plugin.Install]
-	update    writ.Command[UpdateRequest, *plugin.Install]
-	uninstall writ.Command[UninstallRequest, struct{}]
-	tools     *toolCache
+	once  sync.Once
+	cmd   commands
+	tools *toolCache
 	// refreshes renews each install's OAuth tokens once at a time.
 	refreshes conc.Singleflight[string, string]
 }
@@ -149,28 +148,23 @@ func New(o Options) (*Service, error) {
 		o.Audit = noAudit{}
 	}
 	s := &Service{o: o, tools: newToolCache(o.ToolsTTL)}
-	layers := []writ.Layer{writ.Log(o.Logger), writ.Validate(), s.commit()}
-	s.install = writ.NewCommand("plugins.Install", writ.Func[InstallRequest, *plugin.Install](s.handleInstall), layers...)
-	s.update = writ.NewCommand("plugins.UpdateInstall", writ.Func[UpdateRequest, *plugin.Install](s.handleUpdate), layers...)
-	s.uninstall = writ.NewCommand("plugins.Uninstall", writ.Func[UninstallRequest, struct{}](s.handleUninstall), layers...)
+	s.commands()
 	return s, nil
 }
 
-// commit runs a command in a transaction and tells the app's backend of
-// the events of the aggregates it saved, in the same transaction.
-func (s *Service) commit() writ.Middleware {
-	return func(ctx context.Context, _ writ.Call, next func(context.Context) error) error {
-		return s.o.Store.Tx(ctx, func(ctx context.Context) error {
-			var c writ.Collector
-			if err := next(writ.Collect(ctx, &c)); err != nil {
-				return err
-			}
-			return s.notify(ctx, c.Take()...)
-		})
+func (s *Service) now() time.Time {
+	if s.o.Now == nil {
+		return time.Now().UTC()
 	}
+	return s.o.Now().UTC()
 }
 
-func (s *Service) now() time.Time { return s.o.Now().UTC() }
+func (s *Service) logger() *slog.Logger {
+	if s.o.Logger == nil {
+		return slog.Default()
+	}
+	return s.o.Logger
+}
 
 func (s *Service) policy(app string) (AppPolicy, error) {
 	p, ok := s.o.Apps[app]
@@ -190,8 +184,11 @@ func (noAudit) Record(context.Context, AuditEvent) error { return nil }
 
 // audit records e, logging rather than failing when it cannot.
 func (s *Service) audit(ctx context.Context, e AuditEvent) {
+	if s.o.Audit == nil {
+		return
+	}
 	if err := s.o.Audit.Record(ctx, e); err != nil {
-		s.o.Logger.WarnContext(ctx, "audit event not recorded", slog.String("action", e.Action), slog.Any("error", err))
+		s.logger().WarnContext(ctx, "audit event not recorded", slog.String("action", e.Action), slog.Any("error", err))
 	}
 }
 

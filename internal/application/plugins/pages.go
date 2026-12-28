@@ -3,7 +3,6 @@ package plugins
 import (
 	"context"
 	"encoding/json"
-	"io"
 	"net/url"
 	"strings"
 	"time"
@@ -11,7 +10,41 @@ import (
 	"github.com/luminyra/berth/internal/domain/plugin"
 	"github.com/luminyra/dock"
 	"github.com/luminyra/errs"
+	"github.com/luminyra/veto"
 )
+
+// OpenPageRequest mints a bridge grant and returns the page URL for an install.
+type OpenPageRequest struct {
+	Caller    Caller
+	InstallID string
+	PageID    string
+}
+
+// Validate checks the request.
+func (r OpenPageRequest) Validate() error {
+	return veto.All(
+		veto.Field("install_id", r.InstallID, veto.Required),
+		veto.Field("page_id", r.PageID, veto.Required),
+	)
+}
+
+// BridgeCallRequest executes a tool from a plugin page over the bridge.
+type BridgeCallRequest struct {
+	Bridge    Bridge
+	Tool      string
+	Arguments json.RawMessage
+}
+
+// Validate checks the request.
+func (r BridgeCallRequest) Validate() error {
+	return veto.Field("tool", r.Tool, veto.Required)
+}
+
+// SetBridgeOptionsRequest replaces an install's options from a plugin page.
+type SetBridgeOptionsRequest struct {
+	Bridge  Bridge
+	Options map[string]any
+}
 
 // OpenedPage is a page ready to load.
 type OpenedPage struct {
@@ -26,13 +59,20 @@ type OpenedPage struct {
 // OpenPage returns the URL of a page of an install and the bridge token
 // the host app hands it. Agents open no pages.
 func (s *Service) OpenPage(ctx context.Context, c Caller, installID, pageID string) (OpenedPage, error) {
+	return s.commands().openPage.Handle(ctx, OpenPageRequest{
+		Caller: c, InstallID: installID, PageID: pageID,
+	})
+}
+
+func (s *Service) handleOpenPage(ctx context.Context, r OpenPageRequest) (OpenedPage, error) {
+	c := r.Caller
 	if c.Agent != "" || c.User == "" {
 		return OpenedPage{}, errs.Wrap(plugin.ErrForbidden, "agents open no pages")
 	}
 	if s.o.Pages == nil {
 		return OpenedPage{}, errs.Wrap(plugin.ErrUnsupported, "pages are not configured")
 	}
-	in, err := s.readable(ctx, c, installID)
+	in, err := s.readable(ctx, c, r.InstallID)
 	if err != nil {
 		return OpenedPage{}, err
 	}
@@ -41,7 +81,7 @@ func (s *Service) OpenPage(ctx context.Context, c Caller, installID, pageID stri
 		return OpenedPage{}, err
 	}
 	v := sv.version
-	page, ok := v.Manifest.Page(pageID)
+	page, ok := v.Manifest.Page(r.PageID)
 	if !ok {
 		return OpenedPage{}, plugin.ErrNotFound
 	}
@@ -101,6 +141,13 @@ func (s *Service) bridgeInstall(ctx context.Context, b Bridge) (served, error) {
 // tool set to ask fails with ErrNeedsApproval: the page asks the user
 // itself before calling.
 func (s *Service) BridgeCall(ctx context.Context, b Bridge, tool string, args json.RawMessage) (*dock.Result, error) {
+	return s.commands().bridgeCall.Handle(ctx, BridgeCallRequest{
+		Bridge: b, Tool: tool, Arguments: args,
+	})
+}
+
+func (s *Service) handleBridgeCall(ctx context.Context, r BridgeCallRequest) (*dock.Result, error) {
+	b, tool, args := r.Bridge, r.Tool, r.Arguments
 	c := b.caller()
 	sv, err := s.bridgeInstall(ctx, b)
 	if err != nil {
@@ -157,23 +204,21 @@ func (s *Service) BridgeCall(ctx context.Context, b Bridge, tool string, args js
 	return res, nil
 }
 
-// BridgeOptions returns the page's install's options.
-func (s *Service) BridgeOptions(ctx context.Context, b Bridge) (map[string]any, error) {
-	sv, err := s.bridgeInstall(ctx, b)
-	if err != nil {
-		return nil, err
-	}
-	return sv.install.Options, nil
-}
-
 // SetBridgeOptions replaces the page's install's options, when its user may
 // change the install.
 func (s *Service) SetBridgeOptions(ctx context.Context, b Bridge, options map[string]any) (map[string]any, error) {
+	return s.commands().setBridgeOptions.Handle(ctx, SetBridgeOptionsRequest{
+		Bridge: b, Options: options,
+	})
+}
+
+func (s *Service) handleSetBridgeOptions(ctx context.Context, r SetBridgeOptionsRequest) (map[string]any, error) {
+	b := r.Bridge
 	sv, err := s.bridgeInstall(ctx, b)
 	if err != nil {
 		return nil, err
 	}
-	in, err := s.UpdateInstall(ctx, UpdateRequest{Caller: b.caller(), Revision: sv.install.Root.Version(), InstallID: b.InstallID, Change: plugin.Change{Options: nonNil(options)}})
+	in, err := s.UpdateInstall(ctx, UpdateRequest{Caller: b.caller(), Revision: sv.install.Root.Version(), InstallID: b.InstallID, Change: plugin.Change{Options: nonNil(r.Options)}})
 	if err != nil {
 		return nil, err
 	}
@@ -185,25 +230,4 @@ func nonNil(m map[string]any) map[string]any {
 		return map[string]any{}
 	}
 	return m
-}
-
-// PageFileOf returns the blob key of a file of an approved version's pages.
-func (s *Service) PageFileOf(ctx context.Context, pluginID, version, name string) (string, error) {
-	v, err := s.o.Store.Version(ctx, pluginID, version)
-	if err != nil {
-		return "", err
-	}
-	if !v.Installable() {
-		return "", plugin.ErrNotFound
-	}
-	key, ok := PageFile(v, name)
-	if !ok {
-		return "", plugin.ErrNotFound
-	}
-	return key, nil
-}
-
-// Blob reads a blob, for the pages origin.
-func (s *Service) Blob(ctx context.Context, key string) (io.ReadCloser, string, error) {
-	return s.o.Blobs.Get(ctx, key)
 }

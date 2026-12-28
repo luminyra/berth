@@ -4,14 +4,85 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"slices"
 	"time"
 
 	"github.com/luminyra/berth/internal/domain/plugin"
 	"github.com/luminyra/dock"
 	"github.com/luminyra/errs"
-	"github.com/luminyra/writ"
+	"github.com/luminyra/veto"
 )
+
+// DecideApprovalRequest approves or denies a pending approval as a user or org admin.
+type DecideApprovalRequest struct {
+	Caller     Caller
+	ApprovalID string
+	Approve    bool
+	Reason     string
+}
+
+// Validate checks the request.
+func (r DecideApprovalRequest) Validate() error {
+	return veto.Field("approval_id", r.ApprovalID, veto.Required)
+}
+
+// DecideAppApprovalRequest approves or denies a pending approval as an app backend.
+type DecideAppApprovalRequest struct {
+	App        string
+	ApprovalID string
+	Approve    bool
+	Reason     string
+	DecidedBy  string
+}
+
+// Validate checks the request.
+func (r DecideAppApprovalRequest) Validate() error {
+	return veto.Field("approval_id", r.ApprovalID, veto.Required)
+}
+
+// CancelApprovalRequest withdraws a machine's own pending aggregate MCP approval.
+type CancelApprovalRequest struct {
+	Caller     Caller
+	ApprovalID string
+}
+
+// ExpireApprovalsRequest expires overdue pending approvals and abandons stale runs.
+type ExpireApprovalsRequest struct{}
+
+type requestApprovalCmd struct {
+	key  ApprovalKey
+	e    entry
+	call dock.Call
+	raw  json.RawMessage
+}
+
+type claimApprovalCmd struct {
+	app   string
+	id    string
+	may   func(context.Context, *plugin.Approval) bool
+	claim func(*plugin.Approval) error
+}
+
+type claimOutcome struct {
+	approval *plugin.Approval
+	err      error
+}
+
+func (o claimOutcome) outcomeErr() error { return o.err }
+
+type finishApprovalCmd struct {
+	approval *plugin.Approval
+	result   json.RawMessage
+	failed   bool
+}
+
+type expireApprovalCmd struct {
+	id string
+}
+
+type abandonApprovalCmd struct {
+	id     string
+	result json.RawMessage
+}
 
 // approvals is dock's approval store for one endpoint of one caller. An
 // agent that repeats a call gets the same approval back, and its result
@@ -37,36 +108,36 @@ func (a approvals) Request(ctx context.Context, call dock.Call) (dock.Ticket, er
 	if err != nil {
 		return dock.Ticket{}, err
 	}
-	var out *plugin.Approval
-	// The same call coming twice at once must open one approval: the call
-	// is locked while it is looked up and opened.
-	err = s.o.Store.Tx(ctx, func(ctx context.Context) error {
-		if err := s.o.Store.LockCall(ctx, key); err != nil {
-			return err
-		}
-		now := s.now()
-		if prev, err := s.o.Store.FindApproval(ctx, key); err == nil && prev.Live(now, s.o.ApprovalReuse) {
-			out = prev
-			return nil
-		} else if err != nil && !errors.Is(err, plugin.ErrNotFound) {
-			return err
-		}
-		ap := plugin.NewApproval(s.o.IDs.New(), plugin.Approval{
-			App: key.App, InstallID: key.InstallID, InstallRevision: key.InstallRevision,
-			PluginID: e.install.PluginID, Tool: e.tool.Name, Endpoint: key.Endpoint,
-			Call: raw, Digest: key.Digest, Caller: key.Caller, Owner: e.install.Owner, Reason: call.Reason,
-		}, call.Arguments, now, s.o.ApprovalTTL)
-		var col writ.Collector
-		if err := s.o.Store.SaveApproval(writ.Collect(ctx, &col), ap); err != nil {
-			return err
-		}
-		out = ap
-		return s.notify(ctx, col.Take()...)
+	out, err := s.commands().requestApproval.Handle(ctx, requestApprovalCmd{
+		key: key, e: e, call: call, raw: raw,
 	})
 	if err != nil {
 		return dock.Ticket{}, err
 	}
 	return ticket(out), nil
+}
+
+// The same call coming twice at once must open one approval: the call
+// is locked while it is looked up and opened.
+func (s *Service) handleRequestApproval(ctx context.Context, r requestApprovalCmd) (*plugin.Approval, error) {
+	if err := s.o.Store.LockCall(ctx, r.key); err != nil {
+		return nil, err
+	}
+	now := s.now()
+	if prev, err := s.o.Store.FindApproval(ctx, r.key); err == nil && prev.Live(now, s.o.ApprovalReuse) {
+		return prev, nil
+	} else if err != nil && !errors.Is(err, plugin.ErrNotFound) {
+		return nil, err
+	}
+	ap := plugin.NewApproval(s.o.IDs.New(), plugin.Approval{
+		App: r.key.App, InstallID: r.key.InstallID, InstallRevision: r.key.InstallRevision,
+		PluginID: r.e.install.PluginID, Tool: r.e.tool.Name, Endpoint: r.key.Endpoint,
+		Call: r.raw, Digest: r.key.Digest, Caller: r.key.Caller, Owner: r.e.install.Owner, Reason: r.call.Reason,
+	}, r.call.Arguments, now, s.o.ApprovalTTL)
+	if err := s.o.Store.SaveApproval(ctx, ap); err != nil {
+		return nil, err
+	}
+	return ap, nil
 }
 
 // ticket is how dock sees an approval.
@@ -92,37 +163,6 @@ func ticket(a *plugin.Approval) dock.Ticket {
 	return t
 }
 
-// Approvals lists approvals the caller may decide: their own installs',
-// and their organization's when they administer it.
-func (s *Service) Approvals(ctx context.Context, c Caller, state plugin.ApprovalState, limit int) ([]*plugin.Approval, error) {
-	if c.Agent != "" || c.User == "" {
-		return nil, errs.Wrap(plugin.ErrForbidden, "agents decide no approvals")
-	}
-	limit = clampLimit(limit)
-	out, err := s.o.Store.Approvals(ctx, ApprovalFilter{App: c.App, Owner: c.User, State: state, Limit: limit})
-	if err != nil {
-		return nil, err
-	}
-	if c.OrgAdmin(c.Org) {
-		org, err := s.o.Store.Approvals(ctx, ApprovalFilter{App: c.App, Owner: c.Org, State: state, Limit: limit})
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, org...)
-		slices.SortFunc(out, func(a, b *plugin.Approval) int { return b.CreatedAt.Compare(a.CreatedAt) })
-		if len(out) > limit {
-			out = out[:limit]
-		}
-	}
-	return out, nil
-}
-
-// AppApprovals lists an app's approvals, for its backend.
-func (s *Service) AppApprovals(ctx context.Context, app string, f ApprovalFilter) ([]*plugin.Approval, error) {
-	f.App, f.Limit = app, clampLimit(f.Limit)
-	return s.o.Store.Approvals(ctx, f)
-}
-
 func clampLimit(n int) int {
 	if n <= 0 || n > 200 {
 		return 100
@@ -134,10 +174,17 @@ func clampLimit(n int) int {
 // administers the organization that does. An approved call runs at once,
 // as its caller, and its result is kept for the caller's next ask.
 func (s *Service) Decide(ctx context.Context, c Caller, id string, approve bool, reason string) (*plugin.Approval, error) {
+	return s.commands().decideApproval.Handle(ctx, DecideApprovalRequest{
+		Caller: c, ApprovalID: id, Approve: approve, Reason: reason,
+	})
+}
+
+func (s *Service) handleDecide(ctx context.Context, r DecideApprovalRequest) (*plugin.Approval, error) {
+	c := r.Caller
 	if c.Agent != "" || c.User == "" {
 		return nil, errs.Wrap(plugin.ErrForbidden, "agents decide no approvals")
 	}
-	return s.decide(ctx, c.App, id, approve, reason, c.User, func(ctx context.Context, a *plugin.Approval) bool {
+	return s.decide(ctx, c.App, r.ApprovalID, r.Approve, r.Reason, c.User, func(ctx context.Context, a *plugin.Approval) bool {
 		in, err := s.o.Store.Install(ctx, a.InstallID)
 		if err != nil {
 			return false
@@ -149,7 +196,13 @@ func (s *Service) Decide(ctx context.Context, c Caller, id string, approve bool,
 // DecideForApp decides an approval for an app's backend, which says who
 // decided.
 func (s *Service) DecideForApp(ctx context.Context, app, id string, approve bool, reason, decidedBy string) (*plugin.Approval, error) {
-	return s.decide(ctx, app, id, approve, reason, cmpOr(decidedBy, "app"), func(context.Context, *plugin.Approval) bool { return true })
+	return s.commands().decideAppApproval.Handle(ctx, DecideAppApprovalRequest{
+		App: app, ApprovalID: id, Approve: approve, Reason: reason, DecidedBy: decidedBy,
+	})
+}
+
+func (s *Service) handleDecideForApp(ctx context.Context, r DecideAppApprovalRequest) (*plugin.Approval, error) {
+	return s.decide(ctx, r.App, r.ApprovalID, r.Approve, r.Reason, cmpOr(r.DecidedBy, "app"), func(context.Context, *plugin.Approval) bool { return true })
 }
 
 // finishTimeout bounds keeping an approved run's result, which must be
@@ -163,37 +216,41 @@ const staleRunning = 10 * time.Minute
 // claimApproval serializes human decisions and machine withdrawals on the
 // same row. Commit an expiry and its notice before rejecting a late claim.
 func (s *Service) claimApproval(ctx context.Context, app, id string, may func(context.Context, *plugin.Approval) bool, claim func(*plugin.Approval) error) (*plugin.Approval, error) {
-	var ap *plugin.Approval
-	var alreadyDecided bool
-	err := s.o.Store.Tx(ctx, func(ctx context.Context) error {
-		var err error
-		if ap, err = s.o.Store.LockApproval(ctx, id); err != nil {
-			return err
-		}
-		if ap.App != app || !may(ctx, ap) {
-			return plugin.ErrNotFound
-		}
-		alreadyDecided = ap.State != plugin.ApprovalPending
-		if alreadyDecided {
-			return nil // do not write it twice
-		}
-		var col writ.Collector
-		cctx := writ.Collect(ctx, &col)
-		if err := claim(ap); err != nil && ap.State != plugin.ApprovalExpired {
-			return err
-		}
-		if err := s.o.Store.SaveApproval(cctx, ap); err != nil {
-			return err
-		}
-		return s.notify(ctx, col.Take()...)
+	out, err := s.commands().claimApproval.Handle(ctx, claimApprovalCmd{
+		app: app, id: id, may: may, claim: claim,
 	})
+	return out.approval, err
+}
+
+func (s *Service) handleClaimApproval(ctx context.Context, r claimApprovalCmd) (claimOutcome, error) {
+	ap, err := s.o.Store.LockApproval(ctx, r.id)
 	if err != nil {
-		return nil, err
+		return claimOutcome{}, err
 	}
-	if alreadyDecided || ap.State == plugin.ApprovalExpired {
-		return ap, plugin.ErrDecided
+	if ap.App != r.app || !r.may(ctx, ap) {
+		return claimOutcome{}, plugin.ErrNotFound
 	}
-	return ap, nil
+	if ap.State != plugin.ApprovalPending {
+		return claimOutcome{approval: ap, err: plugin.ErrDecided}, nil // do not write it twice
+	}
+	if err := r.claim(ap); err != nil && ap.State != plugin.ApprovalExpired {
+		return claimOutcome{}, err
+	}
+	if err := s.o.Store.SaveApproval(ctx, ap); err != nil {
+		return claimOutcome{}, err
+	}
+	if ap.State == plugin.ApprovalExpired {
+		return claimOutcome{approval: ap, err: plugin.ErrDecided}, nil
+	}
+	return claimOutcome{approval: ap}, nil
+}
+
+func (s *Service) handleFinishApproval(ctx context.Context, r finishApprovalCmd) (*plugin.Approval, error) {
+	r.approval.Finish(r.result, r.failed, s.now())
+	if err := s.o.Store.SaveApproval(ctx, r.approval); err != nil {
+		return r.approval, err
+	}
+	return r.approval, nil
 }
 
 func (s *Service) decide(ctx context.Context, app, id string, approve bool, reason, by string, may func(context.Context, *plugin.Approval) bool) (*plugin.Approval, error) {
@@ -214,14 +271,8 @@ func (s *Service) decide(ctx context.Context, app, id string, approve bool, reas
 	// running and the app never hear how it ended.
 	fctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), finishTimeout)
 	defer cancel()
-	err = s.o.Store.Tx(fctx, func(ctx context.Context) error {
-		var col writ.Collector
-		cctx := writ.Collect(ctx, &col)
-		ap.Finish(result, failed, s.now())
-		if err := s.o.Store.SaveApproval(cctx, ap); err != nil {
-			return err
-		}
-		return s.notify(ctx, col.Take()...)
+	_, err = s.commands().finishApproval.Handle(fctx, finishApprovalCmd{
+		approval: ap, result: result, failed: failed,
 	})
 	return ap, err
 }
@@ -300,6 +351,10 @@ func publicOr(err error, fallback string) string {
 // approved runs that never finished, and tells the apps, for the periodic
 // job. It returns how many it ended.
 func (s *Service) ExpireApprovals(ctx context.Context) (int, error) {
+	return s.commands().expireApprovals.Handle(ctx, ExpireApprovalsRequest{})
+}
+
+func (s *Service) handleExpireApprovals(ctx context.Context, _ ExpireApprovalsRequest) (int, error) {
 	n, err := s.expirePending(ctx)
 	if err != nil {
 		return n, err
@@ -323,25 +378,7 @@ func (s *Service) abandonStale(ctx context.Context) (int, error) {
 		}
 		before := n
 		for _, a := range batch {
-			abandoned := false
-			err := s.o.Store.Tx(ctx, func(ctx context.Context) error {
-				ap, err := s.o.Store.LockApproval(ctx, a.ID())
-				if err != nil {
-					return err
-				}
-				if ap.State != plugin.ApprovalRunning || ap.DecidedAt.After(s.now().Add(-staleRunning)) {
-					return nil // finished meanwhile
-				}
-				var col writ.Collector
-				if err := ap.Abandon(result, s.now()); err != nil {
-					return err
-				}
-				if err := s.o.Store.SaveApproval(writ.Collect(ctx, &col), ap); err != nil {
-					return err
-				}
-				abandoned = true
-				return s.notify(ctx, col.Take()...)
-			})
+			abandoned, err := s.commands().abandonApproval.Handle(ctx, abandonApprovalCmd{id: a.ID(), result: result})
 			if err != nil {
 				return n, err
 			}
@@ -355,6 +392,23 @@ func (s *Service) abandonStale(ctx context.Context) (int, error) {
 	}
 }
 
+func (s *Service) handleAbandonApproval(ctx context.Context, r abandonApprovalCmd) (bool, error) {
+	ap, err := s.o.Store.LockApproval(ctx, r.id)
+	if err != nil {
+		return false, err
+	}
+	if ap.State != plugin.ApprovalRunning || ap.DecidedAt.After(s.now().Add(-staleRunning)) {
+		return false, nil // finished meanwhile
+	}
+	if err := ap.Abandon(r.result, s.now()); err != nil {
+		return false, err
+	}
+	if err := s.o.Store.SaveApproval(ctx, ap); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
 func (s *Service) expirePending(ctx context.Context) (int, error) {
 	n := 0
 	for {
@@ -364,25 +418,7 @@ func (s *Service) expirePending(ctx context.Context) (int, error) {
 		}
 		before := n
 		for _, a := range batch {
-			expired := false
-			err := s.o.Store.Tx(ctx, func(ctx context.Context) error {
-				ap, err := s.o.Store.LockApproval(ctx, a.ID())
-				if err != nil {
-					return err
-				}
-				if ap.State != plugin.ApprovalPending {
-					return nil // decided or expired while waiting for the lock
-				}
-				if ap.Begin(false, "", "", s.now()) == nil || ap.State != plugin.ApprovalExpired {
-					return nil // not past its time after all; never deny here
-				}
-				var col writ.Collector
-				if err := s.o.Store.SaveApproval(writ.Collect(ctx, &col), ap); err != nil {
-					return err
-				}
-				expired = true
-				return s.notify(ctx, col.Take()...)
-			})
+			expired, err := s.commands().expireApproval.Handle(ctx, expireApprovalCmd{id: a.ID()})
 			if err != nil {
 				return n, err
 			}
@@ -396,52 +432,31 @@ func (s *Service) expirePending(ctx context.Context) (int, error) {
 	}
 }
 
-// Receipt contains only the outcome of the machine's own aggregate MCP
-// call. The caller cannot list requests, see other arguments or decide.
-type Receipt struct {
-	Tool   string               `json:"tool"`
-	State  plugin.ApprovalState `json:"state"`
-	Result json.RawMessage      `json:"result,omitempty"`
-}
-
-func (s *Service) Receipt(ctx context.Context, c Caller, id string) (Receipt, error) {
-	if c.Agent == "" || id == "" {
-		return Receipt{}, plugin.ErrNotFound
-	}
-	a, err := s.o.Store.Approval(ctx, id)
+func (s *Service) handleExpireApproval(ctx context.Context, r expireApprovalCmd) (bool, error) {
+	ap, err := s.o.Store.LockApproval(ctx, r.id)
 	if err != nil {
-		return Receipt{}, err
+		return false, err
 	}
-	if !s.ownsTicket(c, a) {
-		return Receipt{}, plugin.ErrNotFound
+	if ap.State != plugin.ApprovalPending {
+		return false, nil // decided or expired while waiting for the lock
 	}
-	reply := receiptOf(a)
-	if a.State == plugin.ApprovalPending && !s.now().Before(a.ExpiresAt) {
-		reply.State = plugin.ApprovalExpired
+	if ap.Begin(false, "", "", s.now()) == nil || ap.State != plugin.ApprovalExpired {
+		return false, nil // not past its time after all; never deny here
 	}
-	if a.State != plugin.ApprovalDone && a.State != plugin.ApprovalFailed {
-		return reply, nil
+	if err := s.o.Store.SaveApproval(ctx, ap); err != nil {
+		return false, err
 	}
-	// Check access again before releasing a stored result after revocation.
-	if _, err := s.approvalEntry(ctx, c, a); err != nil {
-		return Receipt{}, err
-	}
-	reply.Result = a.Result
-	return reply, nil
-}
-
-func (s *Service) ownsTicket(c Caller, a *plugin.Approval) bool {
-	return c.Agent != "" && a.App == c.App && a.Caller == c.Agent && a.Endpoint == "" &&
-		slices.ContainsFunc(s.owners(c), func(o Owner) bool { return o.ID == a.Owner })
-}
-
-func receiptOf(a *plugin.Approval) Receipt {
-	return Receipt{Tool: plugin.Qualified(a.PluginID, a.Tool), State: a.State}
+	return true, nil
 }
 
 // CancelApproval withdraws only the caller's own pending aggregate MCP call.
 // A retry observes the same cancellation without another notice or audit.
 func (s *Service) CancelApproval(ctx context.Context, c Caller, id string) (Receipt, error) {
+	return s.commands().cancelApproval.Handle(ctx, CancelApprovalRequest{Caller: c, ApprovalID: id})
+}
+
+func (s *Service) handleCancelApproval(ctx context.Context, r CancelApprovalRequest) (Receipt, error) {
+	c, id := r.Caller, r.ApprovalID
 	if c.Agent == "" || id == "" {
 		return Receipt{}, plugin.ErrNotFound
 	}

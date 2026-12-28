@@ -592,15 +592,23 @@ func (s *Store) FindApproval(ctx context.Context, key plugins.ApprovalKey) (*plu
 func (s *Store) Approvals(ctx context.Context, f plugins.ApprovalFilter) ([]*plugin.Approval, error) {
 	q := "SELECT " + approvalColumns + " FROM approvals WHERE app_id = @app"
 	args := cask.Args{"app": f.App, "limit": f.Limit}
-	if f.Owner != "" {
-		q += " AND owner_id = @owner"
-		args["owner"] = f.Owner
+	if len(f.Owners) > 0 {
+		q += " AND owner_id IN (@owners)"
+		args["owners"] = f.Owners
+	}
+	if f.CallerID != "" {
+		q += " AND caller_id = @caller"
+		args["caller"] = f.CallerID
+	}
+	if f.BeforeID != "" {
+		q += " AND (created_at, id) < (@before, @id)"
+		args["before"], args["id"] = f.BeforeTime, f.BeforeID
 	}
 	if f.State != "" {
 		q += " AND state = @state"
 		args["state"] = string(f.State)
 	}
-	pos, err := s.db.List[approvalPO](ctx, q+" ORDER BY created_at DESC LIMIT @limit", args)
+	pos, err := s.db.List[approvalPO](ctx, q+" ORDER BY created_at DESC, id DESC LIMIT @limit", args)
 	out := make([]*plugin.Approval, len(pos))
 	for i, po := range pos {
 		out[i] = po.domain()

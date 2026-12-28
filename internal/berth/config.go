@@ -89,6 +89,10 @@ type App struct {
 	// Optional Ward app roles for interactive console access.
 	ConsoleAdminRole    string `toml:"console_admin_role"`
 	ConsoleOperatorRole string `toml:"console_operator_role"`
+	// An app may be deployed dormant and activated by a delegated human.
+	RequiresEnrollment bool     `toml:"requires_enrollment"`
+	EnrollmentRole     string   `toml:"enrollment_role"`
+	EnrollmentTargets  []string `toml:"enrollment_targets"`
 	// AdminKeys are the app backend's keys, as berth admin-key prints them.
 	AdminKeys []Key `toml:"admin_keys"`
 	// Webhook is where berth tells the app's backend what happened:
@@ -352,6 +356,28 @@ func (c *Config) Validate() error {
 		apps[a.ID] = true
 		if c.Ward != nil && a.SecretKey == "" {
 			p.Addf(at("apps", i)+".secret_key", "is required to ask ward who owns a machine")
+		}
+	}
+	for i, a := range c.Apps {
+		field := at("apps", i)
+		if (a.EnrollmentRole != "") != (len(a.EnrollmentTargets) > 0) {
+			p.Addf(field, "enrollment_role and enrollment_targets must be configured together")
+		}
+		if a.EnrollmentRole != "" && (strings.TrimSpace(a.EnrollmentRole) != a.EnrollmentRole || a.EnrollmentRole == a.ConsoleAdminRole || a.EnrollmentRole == a.ConsoleOperatorRole || a.RequiresEnrollment) {
+			p.Addf(field+".enrollment_role", "use a dedicated role on a statically enabled controller app")
+		}
+		if (a.RequiresEnrollment || a.EnrollmentRole != "") && a.ID == rpc.OperatorTenant {
+			p.Addf(field+".id", "the operator tenant cannot enroll apps or be enrolled")
+		}
+		if a.RequiresEnrollment && a.ConsoleOperatorRole != "" {
+			p.Addf(field+".console_operator_role", "a pending workload cannot grant platform-wide operator access")
+		}
+		seen := map[string]bool{}
+		for _, id := range a.EnrollmentTargets {
+			if id == "" || id == "*" || id == a.ID || !apps[id] || seen[id] {
+				p.Addf(field+".enrollment_targets", "must name distinct configured target apps, excluding the controller")
+			}
+			seen[id] = true
 		}
 	}
 	seenClients := map[[2]string]bool{}

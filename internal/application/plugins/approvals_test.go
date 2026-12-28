@@ -5,8 +5,10 @@ package plugins_test
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -86,7 +88,8 @@ func TestApprovalIdentity(t *testing.T) {
 	}
 	// A personal install now shadows org2. Do not run its pending call
 	// against the personal install, or reuse org1's completed result.
-	list, err := f.service.Approvals(ctx, other, plugin.ApprovalPending, 10)
+	page, err := f.service.Approvals(ctx, other, plugins.ApprovalQuery{State: plugin.ApprovalPending, Limit: 10})
+	list := page.Items
 	if err != nil || len(list) != 1 || list[0].InstallID != other.Org {
 		t.Fatalf("org2 approvals: %+v, %v", list, err)
 	}
@@ -270,5 +273,89 @@ func TestCancelApprovalRacesDecision(t *testing.T) {
 	case decide == nil && errors.Is(withdraw, plugin.ErrDecided) && r.State == plugin.ApprovalDone && calls == 1:
 	default:
 		t.Fatalf("withdrawal %v, decision %v, receipt %+v, executions %d", withdraw, decide, r, calls)
+	}
+}
+
+// Personal and managed organization records share a page boundary, even when
+// they have identical timestamps. Filtering must happen before the limit.
+func TestApprovalPages(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.add(t, "demo", "echo")
+	ctx := t.Context()
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	put := func(id, app, owner, caller string, stamp time.Time, state plugin.ApprovalState) {
+		t.Helper()
+		ap := plugin.NewApproval(id, plugin.Approval{App: app, InstallID: "i-demo", InstallRevision: 1, PluginID: "demo", Tool: "echo", Owner: owner, Caller: caller, Call: json.RawMessage(`{}`)}, json.RawMessage(`{}`), stamp, time.Hour)
+		ap.State = state
+		if err := f.store.SaveApproval(ctx, ap); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var expected []string
+	for i := range 105 {
+		id := fmt.Sprintf("item-%03d", i)
+		owner := "u1"
+		if i%2 == 1 {
+			owner = "org"
+		}
+		caller := "usual"
+		if i < 2 {
+			caller = "needle"
+		}
+		state := plugin.ApprovalPending
+		if i == 0 {
+			state = plugin.ApprovalDenied
+		}
+		put(id, "app", owner, caller, now, state)
+		expected = append(expected, id)
+	}
+	slices.Reverse(expected)
+	put("other-owner", "app", "u2", "needle", now, plugin.ApprovalDenied)
+	put("other-app", "different", "u1", "needle", now, plugin.ApprovalDenied)
+	c := plugins.Caller{App: "app", User: "u1", Org: "org", OrgRoles: []string{"admin"}}
+	first, err := f.service.Approvals(ctx, c, plugins.ApprovalQuery{Limit: 100})
+	if err != nil || len(first.Items) != 100 || first.Next == "" {
+		t.Fatalf("first: %d entries, cursor %t, err %v", len(first.Items), first.Next != "", err)
+	}
+	put("fresh", "app", "u1", "usual", now.Add(time.Minute), plugin.ApprovalPending)
+	last, err := f.service.Approvals(ctx, c, plugins.ApprovalQuery{Limit: 100, Cursor: first.Next})
+	if err != nil || last.Next != "" {
+		t.Fatalf("last cursor %q err %v", last.Next, err)
+	}
+	var got []string
+	for _, x := range append(first.Items, last.Items...) {
+		got = append(got, x.ID())
+	}
+	if !slices.Equal(got, expected) {
+		t.Fatalf("wrong page sequence: %v", got)
+	}
+	q := plugins.ApprovalQuery{CallerID: "needle", State: plugin.ApprovalDenied, Limit: 1}
+	match, err := f.service.Approvals(ctx, c, q)
+	if err != nil || len(match.Items) != 1 || match.Items[0].ID() != "item-000" || match.Next != "" {
+		t.Fatalf("filtered: %+v %v", match, err)
+	}
+	appPage, err := f.service.AppApprovals(ctx, "app", q)
+	if err != nil || len(appPage.Items) != 1 || appPage.Items[0].ID() != "other-owner" || appPage.Next == "" {
+		t.Fatalf("admin filter: %+v %v", appPage, err)
+	}
+	q.Cursor = appPage.Next
+	appPage, err = f.service.AppApprovals(ctx, "app", q)
+	if err != nil || len(appPage.Items) != 1 || appPage.Items[0].ID() != "item-000" || appPage.Next != "" {
+		t.Fatalf("admin last: %+v %v", appPage, err)
+	}
+	if _, err := f.service.Approvals(ctx, c, q); !errors.Is(err, plugin.ErrInvalid) {
+		t.Fatalf("reused app cursor: %v", err)
+	}
+	q.Cursor = first.Next
+	if _, err := f.service.Approvals(ctx, c, q); !errors.Is(err, plugin.ErrInvalid) {
+		t.Fatalf("changed filter: %v", err)
+	}
+	c.OrgRoles = nil
+	if _, err := f.service.Approvals(ctx, c, plugins.ApprovalQuery{Cursor: first.Next}); !errors.Is(err, plugin.ErrInvalid) {
+		t.Fatalf("changed scope: %v", err)
+	}
+	if _, err := f.service.Approvals(ctx, c, plugins.ApprovalQuery{Cursor: "invalid"}); !errors.Is(err, plugin.ErrInvalid) {
+		t.Fatalf("malformed cursor: %v", err)
 	}
 }

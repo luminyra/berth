@@ -202,8 +202,9 @@ func assemble(ctx context.Context, cfg Config, o Options, base *slog.Logger, onC
 	}
 	endpoints := appEndpoints(cfg)
 	pagesURL := strings.TrimSuffix(cfg.Pages.PublicURL, "/")
+	catalog := persistence.New(db)
 	options := plugins.Options{
-		Store: persistence.New(db), Blobs: store, Sealer: sealer, Fetcher: fetch.HTTP{Client: outbound},
+		Store: catalog, Blobs: store, Sealer: sealer, Fetcher: fetch.HTTP{Client: outbound},
 		Runtime: router, Inspector: inspector, OAuth: oauth.Client{HTTP: remoteClient, Name: "berth", Registrations: cfg.OAuthClients},
 		Notifier: webhooks.Queue{Q: queue}, Hooks: webhooks.Queue{Q: queue}, Audit: auditLog, IDs: ids.V7{},
 		Pages: secrets.Pages{Signer: signer, Audience: public, TTL: cfg.Pages.TokenTTL}, PagesURL: pagesURL, BridgeURL: public + "/v1/bridge",
@@ -237,9 +238,12 @@ func assemble(ctx context.Context, cfg Config, o Options, base *slog.Logger, onC
 	if err != nil {
 		return nil, srv.UsageError(fmt.Errorf("auth: %w", err))
 	}
-	auth := rpc.Auth{Apps: cfg.AppIDs(), Verifier: verifier, Bridge: bridgeVerifier, ConsoleRoles: make(map[string]rpc.ConsoleRoles)}
+	auth := rpc.Auth{Enrollments: rpc.Enrollments{Issuer: cfg.Auth.Issuer, Pending: make(map[string]bool), Store: catalog}, Apps: cfg.AppIDs(), Verifier: verifier, Bridge: bridgeVerifier, ConsoleRoles: make(map[string]rpc.ConsoleRoles)}
 	for _, a := range cfg.Apps {
-		auth.ConsoleRoles[a.ID] = rpc.ConsoleRoles{Admin: a.ConsoleAdminRole, Operator: a.ConsoleOperatorRole}
+		auth.ConsoleRoles[a.ID] = rpc.ConsoleRoles{Admin: a.ConsoleAdminRole, Operator: a.ConsoleOperatorRole, EnrollmentRole: a.EnrollmentRole, EnrollmentTargets: a.EnrollmentTargets}
+		if a.RequiresEnrollment {
+			auth.Enrollments.Pending[a.ID] = true
+		}
 	}
 	if keys := cfg.Keys(); len(keys) > 0 {
 		auth.Keys, err = seal.NewAPIKeyVerifier(seal.APIKeyConfig{Prefix: rpc.KeyPrefix, Bearer: true, CacheTTL: -1, Store: seal.StaticAPIKeys(keys...)})
