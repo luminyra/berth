@@ -217,13 +217,21 @@ message StartAuthorizationResponse {
 }
 
 message ListApprovalsRequest {
-  // Every state, not only pending ones.
+  // Every state, not only pending ones, when state is unspecified.
   bool all = 1;
   int32 limit = 2;
+  // Continue the same filtered list at its next page.
+  string cursor = 3;
+  // Match this caller exactly, without changing whose approvals are visible.
+  string caller_id = 4;
+  ApprovalState state = 5;
 }
 
 message ListApprovalsResponse {
   repeated Approval approvals = 1;
+  string next_cursor = 2;
+  // True even for the last page; older servers may ignore list filters.
+  bool pagination_supported = 3;
 }
 
 message DecideApprovalRequest {

@@ -851,8 +851,11 @@ func (x *ListAppPluginsResponse) GetPlugins() []*AppPlugin {
 type ListAppApprovalsRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Only this state; unspecified lists every state.
-	State         ApprovalState `protobuf:"varint,1,opt,name=state,proto3,enum=berth.plugin.v1.ApprovalState" json:"state,omitempty"`
-	Limit         int32         `protobuf:"varint,2,opt,name=limit,proto3" json:"limit,omitempty"`
+	State ApprovalState `protobuf:"varint,1,opt,name=state,proto3,enum=berth.plugin.v1.ApprovalState" json:"state,omitempty"`
+	Limit int32         `protobuf:"varint,2,opt,name=limit,proto3" json:"limit,omitempty"`
+	// Continue the same filtered list at its next page.
+	Cursor        string `protobuf:"bytes,3,opt,name=cursor,proto3" json:"cursor,omitempty"`
+	CallerId      string `protobuf:"bytes,4,opt,name=caller_id,json=callerId,proto3" json:"caller_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -899,6 +902,20 @@ func (x *ListAppApprovalsRequest) GetLimit() int32 {
 		return x.Limit
 	}
 	return 0
+}
+
+func (x *ListAppApprovalsRequest) GetCursor() string {
+	if x != nil {
+		return x.Cursor
+	}
+	return ""
+}
+
+func (x *ListAppApprovalsRequest) GetCallerId() string {
+	if x != nil {
+		return x.CallerId
+	}
+	return ""
 }
 
 type DecideAppApprovalRequest struct {
@@ -1404,10 +1421,12 @@ const file_berth_plugin_v1_admin_proto_rawDesc = "" +
 	"\x05value\x18\x02 \x01(\x0e2\x1b.berth.plugin.v1.PermissionR\x05value:\x028\x01\"\x17\n" +
 	"\x15ListAppPluginsRequest\"N\n" +
 	"\x16ListAppPluginsResponse\x124\n" +
-	"\aplugins\x18\x01 \x03(\v2\x1a.berth.plugin.v1.AppPluginR\aplugins\"e\n" +
+	"\aplugins\x18\x01 \x03(\v2\x1a.berth.plugin.v1.AppPluginR\aplugins\"\x9a\x01\n" +
 	"\x17ListAppApprovalsRequest\x124\n" +
 	"\x05state\x18\x01 \x01(\x0e2\x1e.berth.plugin.v1.ApprovalStateR\x05state\x12\x14\n" +
-	"\x05limit\x18\x02 \x01(\x05R\x05limit\"\x8c\x01\n" +
+	"\x05limit\x18\x02 \x01(\x05R\x05limit\x12\x16\n" +
+	"\x06cursor\x18\x03 \x01(\tR\x06cursor\x12\x1b\n" +
+	"\tcaller_id\x18\x04 \x01(\tR\bcallerId\"\x8c\x01\n" +
 	"\x18DecideAppApprovalRequest\x12\x1f\n" +
 	"\vapproval_id\x18\x01 \x01(\tR\n" +
 	"approvalId\x12\x18\n" +

@@ -226,6 +226,9 @@ message ListAppApprovalsRequest {
   // Only this state; unspecified lists every state.
   ApprovalState state = 1;
   int32 limit = 2;
+  // Continue the same filtered list at its next page.
+  string cursor = 3;
+  string caller_id = 4;
 }
 
 message DecideAppApprovalRequest {
