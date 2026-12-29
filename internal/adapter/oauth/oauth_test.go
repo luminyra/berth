@@ -2,15 +2,91 @@ package oauth
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
+	"testing/iotest"
 
 	"github.com/luminyra/berth/internal/application/plugins"
 	"github.com/luminyra/berth/internal/domain/plugin"
 )
+
+func TestIssuerDiscardsPartialMetadata(t *testing.T) {
+	const valid = `{"authorization_servers":["https://issuer.invalid"],"future":true}`
+	for _, fallback := range []string{"{}", "null", valid} {
+		client := Client{HTTP: &http.Client{Transport: contractTransport(func(req *http.Request) *http.Response {
+			if req.URL.Path == "/.well-known/oauth-protected-resource/mcp" {
+				return reply(http.StatusOK, valid+"{}")
+			}
+			return reply(http.StatusOK, fallback)
+		})}}
+		issuer, err := client.issuer(t.Context(), &plugin.Server{URL: "https://server.invalid/mcp"})
+		if fallback == valid {
+			if err != nil || issuer != "https://issuer.invalid" {
+				t.Fatalf("valid fallback: %v", err)
+			}
+		} else if err == nil || issuer != "" {
+			t.Fatal("used the issuer from a malformed metadata document")
+		}
+	}
+}
+
+func TestOAuthResponseBounds(t *testing.T) {
+	const endpoint = "https://issuer.invalid/token"
+	const valid = `{"client_id":"client","client_secret":"private","access_token":"private","extra":true}`
+	atLimit := valid + strings.Repeat(" ", (1<<20)-len(valid))
+	for _, tc := range []struct {
+		name, body string
+		short, ok  bool
+	}{
+		{"at limit", atLimit, false, true},
+		{"over limit", atLimit + " ", false, false},
+		{"second value", valid + "{}", false, false},
+		{"short read", valid, true, false},
+		{"null", "null", false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client := Client{HTTP: &http.Client{Transport: contractTransport(func(*http.Request) *http.Response {
+				res := reply(http.StatusOK, tc.body)
+				if tc.short {
+					res.Body = io.NopCloser(io.MultiReader(res.Body, iotest.ErrReader(io.ErrUnexpectedEOF)))
+				}
+				return res
+			})}}
+			id, secret, err := client.register(t.Context(), serverMeta{RegistrationEndpoint: endpoint}, "https://berth.invalid/callback")
+			if tc.ok {
+				if err != nil || id != "client" || secret != "private" {
+					t.Fatal("registration failed at the byte limit")
+				}
+			} else if id != "" || secret != "" || err == nil || err.Error() != "registration returned no client" {
+				t.Fatal("registration returned credentials or the wrong error")
+			}
+			token, err := client.Exchange(t.Context(), &plugins.OAuthFlow{TokenURL: endpoint}, "code")
+			if tc.ok {
+				if err != nil || token.Access != "private" {
+					t.Fatal("exchange failed at the byte limit")
+				}
+			} else if token.Access != "" || err == nil || err.Error() != "token: OK" {
+				t.Fatal("exchange returned credentials or the wrong error")
+			}
+		})
+	}
+}
+
+func TestTokenErrorRedaction(t *testing.T) {
+	for code, want := range map[string]string{"invalid_grant": "token: Bad Request invalid_grant", "private": "token: Bad Request"} {
+		client := Client{HTTP: &http.Client{Transport: contractTransport(func(*http.Request) *http.Response {
+			return reply(http.StatusBadRequest, `{"error":"`+code+`","error_description":"private"}`)
+		})}}
+		_, err := client.Refresh(t.Context(), plugins.Token{TokenURL: "https://issuer.invalid/token", Refresh: "private"})
+		if err == nil || err.Error() != want {
+			t.Fatal("unexpected token error or unredacted provider response")
+		}
+	}
+}
 
 // authServer serves an authorization server's metadata, whose fields the
 // test sets once it knows the server's URL.

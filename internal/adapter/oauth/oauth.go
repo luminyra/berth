@@ -15,7 +15,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"slices"
@@ -24,6 +23,7 @@ import (
 
 	"github.com/luminyra/berth/internal/application/plugins"
 	"github.com/luminyra/berth/internal/domain/plugin"
+	"github.com/luminyra/trans"
 	"github.com/luminyra/veto"
 )
 
@@ -46,6 +46,10 @@ type serverMeta struct {
 	CodeChallengeMethods  []string `json:"code_challenge_methods_supported"`
 }
 
+func decodeResponse(res *http.Response, dst any) error {
+	return (trans.JSONBody{MaxBytes: 1 << 20}).Decode(res.Body, dst)
+}
+
 func (c Client) getJSON(ctx context.Context, u string, v any) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
@@ -60,7 +64,7 @@ func (c Client) getJSON(ctx context.Context, u string, v any) error {
 	if res.StatusCode != http.StatusOK {
 		return fmt.Errorf("GET %s: %s", req.URL.Redacted(), res.Status)
 	}
-	return json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(v)
+	return decodeResponse(res, v)
 }
 
 // wellKnown inserts a well-known suffix before a URL's path, as RFC 8414
@@ -89,6 +93,8 @@ func (c Client) issuer(ctx context.Context, s *plugin.Server) (string, error) {
 		return "", err
 	}
 	if err := c.getJSON(ctx, u, &prm); err != nil || len(prm.AuthorizationServers) == 0 {
+		// A failed decode can leave a partial list. Only trust the fallback's own metadata.
+		prm.AuthorizationServers = nil
 		root, _ := url.Parse(s.URL)
 		root.Path = ""
 		if err := c.getJSON(ctx, root.String()+"/.well-known/oauth-protected-resource", &prm); err != nil || len(prm.AuthorizationServers) == 0 {
@@ -176,7 +182,7 @@ func (c Client) register(ctx context.Context, m serverMeta, redirectURI string) 
 		ClientID     string `json:"client_id"`
 		ClientSecret string `json:"client_secret"`
 	}
-	if err := json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(&out); err != nil || out.ClientID == "" {
+	if err := decodeResponse(res, &out); err != nil || out.ClientID == "" {
 		return "", "", errors.New("registration returned no client")
 	}
 	return out.ClientID, out.ClientSecret, nil
@@ -290,11 +296,17 @@ func (c Client) token(ctx context.Context, tokenURL string, form url.Values, f *
 		ExpiresIn    int64  `json:"expires_in"`
 		Error        string `json:"error"`
 	}
-	if err := json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(&out); err != nil {
+	if err := decodeResponse(res, &out); err != nil {
 		return plugins.Token{}, fmt.Errorf("token: %s", res.Status)
 	}
 	if res.StatusCode != http.StatusOK || out.AccessToken == "" {
-		return plugins.Token{}, fmt.Errorf("token: %s %s", res.Status, out.Error)
+		// Report standard token errors (RFC 6749 §5.2), never arbitrary
+		// provider text that might echo a grant or client secret.
+		switch out.Error {
+		case "invalid_request", "invalid_client", "invalid_grant", "unauthorized_client", "unsupported_grant_type", "invalid_scope":
+			return plugins.Token{}, fmt.Errorf("token: %s %s", res.Status, out.Error)
+		}
+		return plugins.Token{}, fmt.Errorf("token: %s", res.Status)
 	}
 	t := plugins.Token{Binding: f.Binding, Access: out.AccessToken, Refresh: out.RefreshToken, TokenURL: tokenURL, ClientID: f.ClientID, ClientSecret: f.ClientSecret, Resource: f.Resource}
 	if out.ExpiresIn > 0 {
