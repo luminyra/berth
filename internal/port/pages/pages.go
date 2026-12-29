@@ -17,6 +17,7 @@ import (
 	"strings"
 
 	"github.com/luminyra/berth/internal/domain/plugin"
+	"github.com/luminyra/trans"
 )
 
 // BridgeJS is the page's side of the bridge.
@@ -131,11 +132,11 @@ func (h Handler) policy(id, version string) string {
 // bridge's routes: berth's API answers them for any origin, without
 // credentials, since every call carries its bridge token.
 func CORS(next http.Handler) http.Handler {
+	return trans.PathPrefix("/v1/bridge/", bridgeCORS)(next)
+}
+
+func bridgeCORS(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !strings.HasPrefix(r.URL.Path, "/v1/bridge/") {
-			next.ServeHTTP(w, r)
-			return
-		}
 		h := w.Header()
 		h.Set("Access-Control-Allow-Origin", "*")
 		h.Add("Vary", "Origin")

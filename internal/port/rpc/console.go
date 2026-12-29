@@ -3,9 +3,10 @@ package rpc
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
 	"path"
-	"slices"
 	"strings"
 
 	"github.com/luminyra/seal"
@@ -30,8 +31,9 @@ type consoleUser struct {
 	CanEnroll bool     `json:"canEnroll,omitempty"`
 }
 
-func (a Auth) consoleUser(ctx context.Context, id ward.Identity) (consoleUser, error) {
-	if id.UserID == "" || id.IsMachine() {
+func (a Auth) consoleUser(ctx context.Context) (consoleUser, error) {
+	id, ok := ward.UserFromContext(ctx)
+	if !ok {
 		return consoleUser{}, errNotUser
 	}
 	if err := a.requireApp(ctx, id.AppID); err != nil {
@@ -39,9 +41,9 @@ func (a Auth) consoleUser(ctx context.Context, id ward.Identity) (consoleUser, e
 	}
 	roles := a.ConsoleRoles[id.AppID]
 	return consoleUser{App: id.AppID, User: id.UserID, Org: id.OrganizationID, OrgRoles: append([]string{}, id.OrganizationRoles...),
-		CanEnroll: roles.EnrollmentRole != "" && len(roles.EnrollmentTargets) > 0 && slices.Contains(id.Roles, roles.EnrollmentRole),
-		Admin:     roles.Admin != "" && slices.Contains(id.Roles, roles.Admin),
-		Operator:  roles.Operator != "" && slices.Contains(id.Roles, roles.Operator)}, nil
+		CanEnroll: roles.EnrollmentRole != "" && len(roles.EnrollmentTargets) > 0 && id.HasRole(roles.EnrollmentRole),
+		Admin:     roles.Admin != "" && id.HasRole(roles.Admin),
+		Operator:  roles.Operator != "" && id.HasRole(roles.Operator)}, nil
 }
 
 // Console delegates only interactive operations. The gateway still decodes
@@ -60,8 +62,7 @@ func (a Auth) Console(next http.Handler) http.Handler {
 			trans.WriteError(w, r, ErrorDomain.Error(trans.Unauthenticated, "BERTH_INVALID_SESSION", "Invalid Ward session."))
 			return
 		}
-		id, _ := ward.FromContext(ctx) //nolint:contextcheck // Ward derives the verified identity from r.Context().
-		u, err := a.consoleUser(r.Context(), id)
+		u, err := a.consoleUser(ctx) //nolint:contextcheck // Ward derives the verified identity from r.Context().
 		if err != nil {
 			trans.WriteError(w, r, err)
 			return
@@ -73,6 +74,45 @@ func (a Auth) Console(next http.Handler) http.Handler {
 		if route == "me" && r.Method == http.MethodGet {
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(u)
+			return
+		}
+		if route == "hosted" || route == "hosted:reap" {
+			if !u.Operator {
+				trans.WriteError(w, r, errNoOperator)
+				return
+			}
+			if a.Hosted == nil {
+				http.NotFound(w, r)
+				return
+			}
+			var value any
+			switch route {
+			case "hosted":
+				if r.Method != http.MethodGet {
+					w.Header().Set("Allow", http.MethodGet)
+					w.WriteHeader(http.StatusMethodNotAllowed)
+					return
+				}
+				value, err = a.Hosted.Status(ctx)
+			case "hosted:reap":
+				if r.Method != http.MethodPost {
+					w.Header().Set("Allow", http.MethodPost)
+					w.WriteHeader(http.StatusMethodNotAllowed)
+					return
+				}
+				var body struct{}
+				if decodeErr := (trans.JSONBody{MaxBytes: 1024, DisallowUnknownFields: true}).Decode(r.Body, &body); decodeErr != nil && !errors.Is(decodeErr, io.EOF) {
+					trans.WriteError(w, r, ErrorDomain.Error(trans.InvalidArgument, "BERTH_INVALID_ARGUMENT", "Invalid hosted runner request."))
+					return
+				}
+				value, err = a.Hosted.Reap(ctx)
+			}
+			if err != nil {
+				trans.WriteError(w, r, err)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(value)
 			return
 		}
 		k := Key{Name: "ward:" + u.User, ConsoleUser: u.User}

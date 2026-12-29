@@ -20,6 +20,22 @@ type SharedCells struct {
 	idle     time.Duration
 }
 
+// Status returns aggregate cache information without exposing cache keys or
+// sandbox identifiers.
+func (s *SharedCells) Status(ctx context.Context) (SharedStats, error) {
+	var out SharedStats
+	err := s.db.QueryRowContext(ctx, `SELECT count(*)::int,
+		count(*) FILTER (WHERE instance_id <> '')::int,
+		count(*) FILTER (WHERE EXISTS (SELECT FROM hosted_jobs j WHERE j.request_id=hosted_cells.request_id AND j.deadline>clock_timestamp()))::int,
+		(SELECT count(*)::int FROM hosted_jobs WHERE deadline>clock_timestamp())
+		FROM hosted_cells`).Scan(&out.Cells, &out.Instances, &out.BusyCells, &out.Jobs)
+	if err != nil {
+		return SharedStats{}, err
+	}
+	out.Healthy = true
+	return out, nil
+}
+
 // NewSharedCells uses the same limits for the shared cache as for each
 // replica's in-memory handles.
 func NewSharedCells(db *sql.DB, cfg PoolConfig) *SharedCells {
@@ -150,34 +166,43 @@ func (l *Isle) remove(ctx context.Context, id string) error {
 // Reap removes idle entries in small transactions. The provider's hard
 // expiry also bounds orphan lifetime if a replica dies after committing.
 func (l *Isle) Reap(ctx context.Context) error {
+	_, err := l.ReapCount(ctx)
+	return err
+}
+
+// ReapCount is Reap with the number of shared entries retired. It only
+// removes idle entries that have no active jobs.
+func (l *Isle) ReapCount(ctx context.Context) (int, error) {
 	s := l.cfg.Shared
 	if s == nil {
-		return nil
+		return 0, nil
 	}
 	if _, err := s.db.ExecContext(ctx, `DELETE FROM hosted_jobs WHERE deadline<=clock_timestamp()`); err != nil {
-		return err
+		return 0, err
 	}
+	n := 0
 	for range s.maxCells {
 		tx, err := s.db.BeginTx(ctx, nil)
 		if err != nil {
-			return err
+			return n, err
 		}
 		id, err := evictOne(ctx, tx, s.idle)
 		if err != nil {
 			_ = tx.Rollback()
 			if errors.Is(err, sql.ErrNoRows) {
-				return nil
+				return n, nil
 			}
-			return err
+			return n, err
 		}
 		if err = tx.Commit(); err != nil {
-			return err
+			return n, err
 		}
 		if err = l.remove(ctx, id); err != nil {
-			return err
+			return n, err
 		}
+		n++
 	}
-	return nil
+	return n, nil
 }
 
 func (c *isleCell) sharedRun(ctx context.Context, j Job) ([]byte, error) {

@@ -73,15 +73,29 @@ func TestHandler(t *testing.T) {
 }
 
 func TestCORS(t *testing.T) {
-	next := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
+	next := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
 	h := CORS(next)
 	r := httptest.NewRequestWithContext(t.Context(), "OPTIONS", "/v1/bridge/options", nil)
 	r.Header.Set("Origin", "null")
 	r.Header.Set("Access-Control-Request-Method", "PUT")
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, r)
-	if w.Header().Get("Access-Control-Allow-Origin") != "*" || w.Code >= 300 {
+	if w.Header().Get("Access-Control-Allow-Origin") != "*" || w.Code != http.StatusNoContent {
 		t.Fatalf("preflight: %d %v", w.Code, w.Header())
+	}
+	for _, tc := range []struct {
+		path   string
+		status int
+		origin string
+	}{
+		{"/v1/bridge/options", http.StatusNoContent, "*"},
+		{"/v1/bridgeX/options", http.StatusOK, ""},
+	} {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), http.MethodOptions, tc.path, nil))
+		if w.Code != tc.status || w.Header().Get("Access-Control-Allow-Origin") != tc.origin {
+			t.Fatalf("OPTIONS %s: %d %v", tc.path, w.Code, w.Header())
+		}
 	}
 	// Other routes keep the gateway's own policy.
 	r = httptest.NewRequestWithContext(t.Context(), "GET", "/v1/installs", nil)

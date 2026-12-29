@@ -21,6 +21,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/luminyra/berth/internal/application/plugins"
@@ -73,6 +74,11 @@ type PoolConfig struct {
 	// Idle is how long an unused cell lives. Zero is ten minutes.
 	Idle   time.Duration
 	Logger *slog.Logger
+	// Runtime and its isolation policy are surfaced to the operator console.
+	// They do not affect execution semantics.
+	Runtime   string
+	Isolation string
+	Network   string
 }
 
 // Pool keeps the cells of installs.
@@ -83,6 +89,7 @@ type Pool struct {
 	mu     sync.Mutex
 	cells  map[string]*slot
 	closed bool
+	active atomic.Int64
 }
 
 type slot struct {
@@ -182,6 +189,8 @@ func (p *Pool) Inspect(ctx context.Context, pkg plugins.Package) ([]plugin.Tool,
 
 // Call runs a tool of a hosted install, starting its cell when needed.
 func (p *Pool) Call(ctx context.Context, t plugins.Target, tool string, args json.RawMessage) (*dock.Result, error) {
+	stop := p.beginCall()
+	defer stop()
 	l, err := p.cell(ctx, t)
 	if err != nil {
 		return nil, err
@@ -192,12 +201,19 @@ func (p *Pool) Call(ctx context.Context, t plugins.Target, tool string, args jso
 
 // Tools lists the tools a hosted install's cell gives.
 func (p *Pool) Tools(ctx context.Context, t plugins.Target) ([]plugin.Tool, error) {
+	stop := p.beginCall()
+	defer stop()
 	l, err := p.cell(ctx, t)
 	if err != nil {
 		return nil, err
 	}
 	defer l.release()
 	return l.Tools(), nil
+}
+
+func (p *Pool) beginCall() func() {
+	p.active.Add(1)
+	return func() { p.active.Add(-1) }
 }
 
 var errPoolClosed = errs.Wrap(plugin.ErrUnavailable, "berth is shutting down",

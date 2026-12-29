@@ -85,6 +85,17 @@ type Auth struct {
 	Owners interface {
 		Owner(ctx context.Context, app, machine string) (machines.Owner, error)
 	}
+	// Hosted exposes the safe, operator-only hosted runner snapshot and the
+	// idle-cell reaper. It is a callback so the transport package does not
+	// depend on the hosted adapter.
+	Hosted *HostedConsole
+}
+
+// HostedConsole is the narrow control-plane surface for hosted cells.
+// Implementations must return aggregate, non-secret data only.
+type HostedConsole struct {
+	Status func(context.Context) (any, error)
+	Reap   func(context.Context) (any, error)
 }
 
 type (

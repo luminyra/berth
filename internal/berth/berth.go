@@ -238,7 +238,7 @@ func assemble(ctx context.Context, cfg Config, o Options, base *slog.Logger, onC
 	if err != nil {
 		return nil, srv.UsageError(fmt.Errorf("auth: %w", err))
 	}
-	auth := rpc.Auth{Enrollments: rpc.Enrollments{Issuer: cfg.Auth.Issuer, Pending: make(map[string]bool), Store: catalog}, Apps: cfg.AppIDs(), Verifier: verifier, Bridge: bridgeVerifier, ConsoleRoles: make(map[string]rpc.ConsoleRoles)}
+	auth := rpc.Auth{Enrollments: rpc.Enrollments{Issuer: cfg.Auth.Issuer, Pending: make(map[string]bool), Store: catalog}, Apps: cfg.AppIDs(), Verifier: verifier, Bridge: bridgeVerifier, ConsoleRoles: make(map[string]rpc.ConsoleRoles), Hosted: hostedConsole(pool, cfg.Hosted)}
 	for _, a := range cfg.Apps {
 		auth.ConsoleRoles[a.ID] = rpc.ConsoleRoles{Admin: a.ConsoleAdminRole, Operator: a.ConsoleOperatorRole, EnrollmentRole: a.EnrollmentRole, EnrollmentTargets: a.EnrollmentTargets}
 		if a.RequiresEnrollment {
@@ -411,12 +411,14 @@ func migrate(ctx context.Context, db *cask.DB, queue *hail.Queue, audit *wake.SQ
 // cells' jobs, or nil when hosted plugins are off.
 func hostedRuntime(cfg Config, logger *slog.Logger, db *cask.DB, keys *safe.Keyring) (*hosted.Pool, *hosted.Tickets, error) {
 	h := cfg.Hosted
-	pc := hosted.PoolConfig{MaxCells: h.MaxCells, Idle: h.Idle, Logger: logger}
+	pc := hosted.PoolConfig{MaxCells: h.MaxCells, Idle: h.Idle, Logger: logger, Runtime: h.Runtime}
 	switch h.Runtime {
 	case "process":
 		logger.Warn("berth: hosted plugins run as local processes, without a sandbox")
+		pc.Isolation, pc.Network = "process", "host"
 		return hosted.NewPool(hosted.NewProcesses(hosted.ProcessConfig{Bun: h.Bun, Dir: h.Dir, Logger: logger}), pc), nil, nil
 	case "isle":
+		pc.Isolation, pc.Network = "isle", h.Isle.Network
 		provider, err := opensandbox.New(h.Isle.Origin, h.Isle.APIKey, "berth")
 		if err != nil {
 			return nil, nil, fmt.Errorf("hosted: %w", err)
@@ -436,6 +438,23 @@ func hostedRuntime(cfg Config, logger *slog.Logger, db *cask.DB, keys *safe.Keyr
 		return hosted.NewPool(launcher, pc), tickets, nil
 	}
 	return nil, nil, nil
+}
+
+func hostedConsole(pool *hosted.Pool, cfg Hosted) *rpc.HostedConsole {
+	return &rpc.HostedConsole{
+		Status: func(ctx context.Context) (any, error) {
+			if pool != nil {
+				return pool.Status(ctx)
+			}
+			return hosted.Status{Mode: cfg.Runtime, Isolation: "none", Network: "none", MaxCells: cfg.MaxCells, IdleSeconds: int64(cfg.Idle / time.Second)}, nil
+		},
+		Reap: func(ctx context.Context) (any, error) {
+			if pool == nil {
+				return hosted.ReapResult{}, nil
+			}
+			return pool.ReapStatus(ctx)
+		},
+	}
 }
 
 // appEndpoints returns the enabled webhooks of the apps' backends by app

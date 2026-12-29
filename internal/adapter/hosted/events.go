@@ -27,6 +27,8 @@ func loadedTools(raw json.RawMessage, requireEvents bool) ([]plugin.Tool, error)
 // Event runs a delivery in the same isolated cell as the install's tools.
 // Only the queue retries a failed or unacknowledged attempt.
 func (p *Pool) Event(ctx context.Context, t plugins.Target, event json.RawMessage) error {
+	stop := p.beginCall()
+	defer stop()
 	l, err := p.cell(ctx, t)
 	if err != nil {
 		return err
