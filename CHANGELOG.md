@@ -6,6 +6,18 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-30
+
+Released as `v0.6.0`.
+
+### Added
+
+- Inspect hosted runner state and manage runners from the operator console.
+
+### Fixed
+
+- Bound OAuth responses, discard partially decoded issuer metadata and redact provider error text.
+
 ## [0.5.0] - 2026-12-29
 
 Released as `v0.5.0`.
