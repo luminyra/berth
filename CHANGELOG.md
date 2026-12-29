@@ -6,6 +6,14 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-29
+
+Released as `v0.5.0`.
+
+### Dependencies
+
+- [`berth`](https://github.com/luminyra/berth/compare/v0.4.0...v0.5.0) updates its Go module dependencies, including `isle v0.8.0`, `isle/opensandbox v0.5.0`, `memo v0.9.4`, `ward/api v0.10.0`.
+
 ### Removed
 
 - **Breaking:** `scripts/upgrade-v0.1.0.sql`, which converted a v0.1.0 database once. v0.4.0 is the last version with it: upgrade a v0.1.0 installation to v0.4.0 first, by [its instructions](https://github.com/luminyra/berth/blob/v0.4.0/README.md#status), then to this version. The migrations are unchanged, and databases of v0.2.0 and later upgrade at startup as before.
