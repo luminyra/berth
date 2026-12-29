@@ -13,9 +13,9 @@ require (
 	github.com/luminyra/dock v0.3.0
 	github.com/luminyra/errs v0.2.0
 	github.com/luminyra/hail v0.10.0
-	github.com/luminyra/isle v0.6.0
-	github.com/luminyra/isle/opensandbox v0.4.0
-	github.com/luminyra/memo v0.9.3
+	github.com/luminyra/isle v0.8.0
+	github.com/luminyra/isle/opensandbox v0.5.0
+	github.com/luminyra/memo v0.9.4
 	github.com/luminyra/obs/otelcask v0.1.6
 	github.com/luminyra/obs/oteltrans v0.5.0
 	github.com/luminyra/obs/telemetry v0.11.0
@@ -30,8 +30,8 @@ require (
 	github.com/luminyra/trans/rpc v0.8.1
 	github.com/luminyra/veto v0.4.1
 	github.com/luminyra/wake v0.4.0
-	github.com/luminyra/ward/api v0.9.0
-	github.com/luminyra/ward/sdk v0.11.0
+	github.com/luminyra/ward/api v0.10.0
+	github.com/luminyra/ward/sdk v0.12.0
 	github.com/luminyra/writ v0.5.0
 	google.golang.org/grpc v1.86.0
 	google.golang.org/protobuf v1.36.12
@@ -58,9 +58,9 @@ require (
 	github.com/luminyra/mint v0.2.1 // indirect
 	github.com/luminyra/obs v0.1.3 // indirect
 	github.com/luminyra/obs/otelresil v0.3.1 // indirect
-	github.com/luminyra/rx v0.3.2 // indirect
+	github.com/luminyra/rx v0.3.3 // indirect
 	github.com/luminyra/trans/proto v0.3.4 // indirect
-	github.com/luminyra/ward/event v0.5.0 // indirect
+	github.com/luminyra/ward/event v0.6.0 // indirect
 	go.opentelemetry.io/auto/sdk v1.2.2 // indirect
 	go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc v0.72.0 // indirect
 	go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp v0.72.0 // indirect
