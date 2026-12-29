@@ -6,6 +6,10 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Removed
+
+- **Breaking:** `scripts/upgrade-v0.1.0.sql`, which converted a v0.1.0 database once. v0.4.0 is the last version with it: upgrade a v0.1.0 installation to v0.4.0 first, by [its instructions](https://github.com/luminyra/berth/blob/v0.4.0/README.md#status), then to this version. The migrations are unchanged, and databases of v0.2.0 and later upgrade at startup as before.
+
 ## [0.4.0] - 2026-12-29
 
 Released as `v0.4.0`.
@@ -34,7 +38,7 @@ Released as `v0.3.0`, `api/v0.2.0` and `sdk/v0.3.0`.
 - Deck operators can delegate console actions through app-specific Ward roles. Both delegations are off by default.
 - Hosted plugins can subscribe to app events in `berth.events`. Deliveries use the existing queue and retry with a stable event ID.
 - Operator-managed OAuth clients support scoped registrations, path-based discovery and offline access. See the [provider checks](deploy/acceptance.md) for Google, Microsoft Entra, Keycloak and Dex.
-- A [one-time database upgrade](scripts/upgrade-v0.1.0.sql) adds the running approvals index to an existing v0.1.0 database. See the [upgrade instructions](README.md) before starting berth.
+- A [one-time database upgrade](https://github.com/luminyra/berth/blob/v0.4.0/scripts/upgrade-v0.1.0.sql) adds the running approvals index to an existing v0.1.0 database. See the [upgrade instructions](https://github.com/luminyra/berth/blob/v0.4.0/README.md#status) before starting berth.
 
 ### Changed
 

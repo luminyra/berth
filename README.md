@@ -32,13 +32,7 @@ Current release: `v0.3.0`. The configuration, the API, the manifest and the erro
 - Approval history is retained. Old pending calls lack an install revision and must be requested again. Reopen pages to get version-bound grants and restart any OAuth browser flows in progress. Existing saved credentials remain in place.
 - Every replica must use the same sealing keys. Drain legacy HTTP ticket jobs before switching replicas. A PostgreSQL crash or failover can discard these short-lived jobs.
 
-**Upgrading from v0.1.0.** Stop all replicas and back up the database and configuration. Point `psql` at berth's database and schema. From the repository root, run the [one-time upgrade](scripts/upgrade-v0.1.0.sql) before starting the new version.
-
-```sh
-psql -X -v ON_ERROR_STOP=1 -f scripts/upgrade-v0.1.0.sql
-```
-
-The script checks the completed v0.1.0 migration and adds the index for running approvals in one transaction. Skip it on a new or already upgraded database. To go back, stop berth and restore the backup and old configuration together. Writes after the backup will be lost.
+**Upgrading from v0.1.0.** Upgrade to v0.4.0 first, with the script and [the instructions of that version](https://github.com/luminyra/berth/blob/v0.4.0/README.md#status), then install the current version. berth no longer has the script, and refuses to start on a v0.1.0 database.
 
 ## Quick start
 
