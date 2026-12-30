@@ -48,6 +48,9 @@ type CancelApprovalRequest struct {
 // ExpireApprovalsRequest expires overdue pending approvals and abandons stale runs.
 type ExpireApprovalsRequest struct{}
 
+// PruneApprovalsRequest forgets approvals that ended long ago.
+type PruneApprovalsRequest struct{}
+
 type requestApprovalCmd struct {
 	key  ApprovalKey
 	e    entry
@@ -93,8 +96,15 @@ type approvals struct {
 	byName   map[string]entry
 }
 
+// maxApprovalArguments bounds the arguments of a call that waits for
+// approval, as JSON: they are kept, sent to the app and read by a person.
+const maxApprovalArguments = 256 << 10
+
 func (a approvals) Request(ctx context.Context, call dock.Call) (dock.Ticket, error) {
 	s := a.s
+	if len(call.Arguments) > maxApprovalArguments {
+		return dock.Ticket{State: dock.TicketDenied, Reason: "The arguments are larger than 256 KiB, which is too long to approve."}, nil
+	}
 	e, ok := a.byName[call.Tool]
 	if !ok {
 		return dock.Ticket{}, errs.Wrap(plugin.ErrNotFound, "no tool "+call.Tool)
@@ -111,14 +121,21 @@ func (a approvals) Request(ctx context.Context, call dock.Call) (dock.Ticket, er
 	out, err := s.commands().requestApproval.Handle(ctx, requestApprovalCmd{
 		key: key, e: e, call: call, raw: raw,
 	})
+	if errors.Is(err, errTooManyPending) {
+		return dock.Ticket{State: dock.TicketDenied, Reason: publicOr(err, "")}, nil
+	}
 	if err != nil {
 		return dock.Ticket{}, err
 	}
 	return ticket(out), nil
 }
 
+var errTooManyPending = errs.Wrap(plugin.ErrRateLimited, "too many pending approvals",
+	errs.Public.Attr("Too many calls wait for approval already. Try again once they are decided."))
+
 // The same call coming twice at once must open one approval: the call
-// is locked while it is looked up and opened.
+// is locked while it is looked up and opened. So is the caller while its
+// pending approvals are counted, since each of its calls may open one.
 func (s *Service) handleRequestApproval(ctx context.Context, r requestApprovalCmd) (*plugin.Approval, error) {
 	if err := s.o.Store.LockCall(ctx, r.key); err != nil {
 		return nil, err
@@ -128,6 +145,14 @@ func (s *Service) handleRequestApproval(ctx context.Context, r requestApprovalCm
 		return prev, nil
 	} else if err != nil && !errors.Is(err, plugin.ErrNotFound) {
 		return nil, err
+	}
+	if err := s.o.Store.LockCall(ctx, ApprovalKey{App: r.key.App, Caller: r.key.Caller}); err != nil {
+		return nil, err
+	}
+	if n, err := s.o.Store.PendingApprovals(ctx, r.key.App, r.key.Caller, now); err != nil {
+		return nil, err
+	} else if n >= s.o.MaxPending {
+		return nil, errTooManyPending
 	}
 	ap := plugin.NewApproval(s.o.IDs.New(), plugin.Approval{
 		App: r.key.App, InstallID: r.key.InstallID, InstallRevision: r.key.InstallRevision,
@@ -361,6 +386,25 @@ func (s *Service) handleExpireApprovals(ctx context.Context, _ ExpireApprovalsRe
 	}
 	m, err := s.abandonStale(ctx)
 	return n + m, err
+}
+
+// PruneApprovals forgets approvals that ended longer ago than they are
+// kept, for the periodic job. It returns how many. The audit trail still
+// tells of them.
+func (s *Service) PruneApprovals(ctx context.Context) (int, error) {
+	return s.commands().pruneApprovals.Handle(ctx, PruneApprovalsRequest{})
+}
+
+func (s *Service) handlePruneApprovals(ctx context.Context, _ PruneApprovalsRequest) (int, error) {
+	const batch = 1000
+	total := 0
+	for {
+		n, err := s.o.Store.PruneApprovals(ctx, s.now().Add(-s.o.ApprovalKeep), batch)
+		total += n
+		if err != nil || n < batch {
+			return total, err
+		}
+	}
 }
 
 // abandonStale fails approved runs left running, such as by a replica

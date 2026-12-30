@@ -33,7 +33,7 @@ Current release: `v0.3.0`. The configuration, the API, the manifest and the erro
 
 - Both known versions of `0007_sign_in_claims.sql` upgrade in place. Berth validates the original checksum and applies 0008 to align the schema, preserving existing flows and credentials. Never run the archived SQL manually or edit `cask_migrations`. Investigate any other checksum mismatch before continuing.
 - Existing packages keep their old keys. New packages and pages use immutable content-specific paths. Old replicas cannot read these paths or process hosted event deliveries.
-- Approval history is retained. Old pending calls lack an install revision and must be requested again. Reopen pages to get version-bound grants and restart any OAuth browser flows in progress. Existing saved credentials remain in place.
+- Approval history is kept for 90 days after a decision by default (`approvals.keep`). Old pending calls lack an install revision and must be requested again. Reopen pages to get version-bound grants and restart any OAuth browser flows in progress. Existing saved credentials remain in place.
 - Every replica must use the same sealing keys. Drain legacy HTTP ticket jobs before switching replicas. A PostgreSQL crash or failover can discard these short-lived jobs.
 
 **Upgrading from v0.1.0.** Upgrade to v0.4.0 first, with the script and [the instructions of that version](https://github.com/luminyra/berth/blob/v0.4.0/README.md#status), then install the current version. berth no longer has the script, and refuses to start on a v0.1.0 database.
@@ -191,7 +191,7 @@ magpie-community's `packages/calc` runs unchanged; the end-to-end tests import i
 
 <p align="center"><a href="https://images.luminyra.dev/luminyra/github/berth/demo.webp"><img src="https://images.luminyra.dev/luminyra/github/berth/demo.webp" alt="The calculator tool is calc__eval at /mcp and eval at /mcp/plugins/calc. Both return 3/10 for 0.1 + 0.2." width="760"></a></p>
 
-The caller is authenticated by a ward access token (or a gateway's signed identity). A machine's token names its owner with `owner_id`; otherwise, with `[ward]` configured, berth asks ward. The caller's tools are those of its owner's user installs and of its organization's installs, a user's own install winning over the organization's, that are enabled, serve that agent, are offered by the app and are at an approved version. Hosts are checked against `http.mcp_hosts` against DNS rebinding. Calls are rate-limited per app and caller, and every call is audited.
+The caller is authenticated by a ward access token (or a gateway's signed identity). A machine's token names its owner with `owner_id`; otherwise, with `[ward]` configured, berth asks ward. The caller's tools are those of its owner's user installs and of its organization's installs, a user's own install winning over the organization's, that are enabled, serve that agent, are offered by the app and are at an approved version. Hosts are checked against `http.mcp_hosts` against DNS rebinding. Every `tools/call` counts against the rate of its app and caller, each call of a batch included, whether it runs, waits for approval, is denied or names a tool that does not exist. A call past the rate does nothing and is not audited; every other call is.
 
 ## Permissions and approvals
 
@@ -379,7 +379,7 @@ berth reads a TOML file (`-config` or `BERTH_CONFIG`), then `BERTH_` variables. 
 | `[storage]` | `bucket` (silo) or `dir` |
 | `[hosted]` | `runtime` (`off`, `process`, `isle`), `max_cells`, `idle`, `[hosted.isle]` (`origin`, `api_key`, `image`, `network`) |
 | `[network]` | `allow`: private prefixes berth may reach |
-| `[limits]`, `[approvals]`, `[market]` | rates, approval lifetimes, sync interval and package size |
+| `[limits]`, `[approvals]`, `[market]` | rates; approval lifetimes, how long ended ones are kept (`keep`, 90 days) and how many a caller may have waiting (`max_pending`, 100); sync interval and package size |
 
 ## Limitations
 

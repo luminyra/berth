@@ -3,17 +3,22 @@
 package plugins_test
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/luminyra/berth/internal/adapter/blobs"
+	"github.com/luminyra/berth/internal/adapter/ids"
 	"github.com/luminyra/berth/internal/application/plugins"
 	"github.com/luminyra/berth/internal/domain/plugin"
 	"github.com/luminyra/dock"
@@ -40,19 +45,28 @@ func (f *fixture) askEcho(t *testing.T, c plugins.Caller, endpoint string) strin
 	if endpoint == "" {
 		name = "demo__echo"
 	}
-	body := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"` + name + `","arguments":{}}}`
+	w := post(t, srv, toolCall(name, `{}`))
+	var reply struct{ Result dock.Result }
+	var pending struct{ Ticket string }
+	if json.Unmarshal(w, &reply) != nil || len(reply.Result.Content) != 1 ||
+		json.Unmarshal([]byte(reply.Result.Content[0].Text), &pending) != nil || pending.Ticket == "" {
+		t.Errorf("expected an approval ticket, got %s", w)
+	}
+	return pending.Ticket
+}
+
+func toolCall(name, args string) string {
+	return `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"` + name + `","arguments":` + args + `}}`
+}
+
+func post(t *testing.T, srv http.Handler, body string) []byte {
+	t.Helper()
 	r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/mcp", strings.NewReader(body))
 	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("Accept", "application/json, text/event-stream")
 	w := httptest.NewRecorder()
 	srv.ServeHTTP(w, r)
-	var reply struct{ Result dock.Result }
-	var pending struct{ Ticket string }
-	if json.Unmarshal(w.Body.Bytes(), &reply) != nil || len(reply.Result.Content) != 1 ||
-		json.Unmarshal([]byte(reply.Result.Content[0].Text), &pending) != nil || pending.Ticket == "" {
-		t.Errorf("expected an approval ticket, got %s", w.Body)
-	}
-	return pending.Ticket
+	return w.Body.Bytes()
 }
 
 func TestApprovalIdentity(t *testing.T) {
@@ -357,5 +371,107 @@ func TestApprovalPages(t *testing.T) {
 	}
 	if _, err := f.service.Approvals(ctx, c, plugins.ApprovalQuery{Cursor: "invalid"}); !errors.Is(err, plugin.ErrInvalid) {
 		t.Fatalf("malformed cursor: %v", err)
+	}
+}
+
+// budget admits a number of calls.
+type budget struct{ left atomic.Int64 }
+
+func (b *budget) Allow(context.Context, string, string) error {
+	if b.left.Add(-1) < 0 {
+		return plugin.ErrRateLimited
+	}
+	return nil
+}
+
+type auditLog struct {
+	mu     sync.Mutex
+	events []plugins.AuditEvent
+}
+
+func (a *auditLog) Record(_ context.Context, e plugins.AuditEvent) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.events = append(a.events, e)
+	return nil
+}
+
+func TestCallsThatWaitAreBounded(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	f := newFixture(t)
+	f.add(t, "demo", "echo")
+	f.echoPolicy(t, plugin.Ask)
+	limit, log, now := &budget{}, &auditLog{}, time.Now()
+	service, err := plugins.New(plugins.Options{
+		Store: f.store, Blobs: blobs.Dir(t.TempDir()), Sealer: noSeal{}, Runtime: &f.runtime, IDs: ids.V7{}, Limits: limit, Audit: log, MaxPending: 3,
+		Apps: map[string]plugins.AppPolicy{"app": {Open: true}}, Logger: slog.New(slog.DiscardHandler), Now: func() time.Time { return now },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv, err := service.Server(ctx, user, "demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pending := func() int {
+		t.Helper()
+		page, err := service.Approvals(ctx, user, plugins.ApprovalQuery{Limit: 200})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(page.Items)
+	}
+	batch := func(name string, n int) string {
+		calls := make([]string, n)
+		for i := range calls {
+			calls[i] = toolCall(name, fmt.Sprintf(`{"n":%d}`, i))
+		}
+		return "[" + strings.Join(calls, ",") + "]"
+	}
+
+	// Each call of a batch counts, though none runs.
+	limit.left.Store(2)
+	post(t, srv, batch("echo", 20))
+	if n := pending(); n != 2 || len(log.events) != 2 {
+		t.Fatalf("%d approvals and %d audit records within a rate of 2", n, len(log.events))
+	}
+	// So does each call of a tool that does not exist.
+	limit.left.Store(2)
+	post(t, srv, batch("missing", 20))
+	if len(log.events) != 4 {
+		t.Fatalf("%d audit records of unknown tools within a rate of 2", len(log.events)-2)
+	}
+	// Within the rate, a caller has only so many approvals waiting, but
+	// still finds those it has.
+	limit.left.Store(1000)
+	post(t, srv, batch("echo", 20))
+	if n := pending(); n != 3 {
+		t.Fatalf("%d approvals wait, want 3", n)
+	}
+	if out := post(t, srv, toolCall("echo", `{"n":99}`)); !strings.Contains(string(out), "Too many calls wait for approval") {
+		t.Fatalf("one more: %s", out)
+	}
+	now = now.Add(25 * time.Hour) // the others expired
+	if out := post(t, srv, toolCall("echo", `{"text":"`+strings.Repeat("x", 256<<10)+`"}`)); !strings.Contains(string(out), "too long to approve") {
+		t.Fatalf("long arguments: %.200s", out)
+	}
+	if out := post(t, srv, toolCall("echo", `{"n":99}`)); !strings.Contains(string(out), "pending_approval") {
+		t.Fatalf("after the others expired: %s", out)
+	}
+
+	// Ended approvals are forgotten in the end, waiting ones are not.
+	if _, err := service.ExpireApprovals(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := service.PruneApprovals(ctx); err != nil || n != 0 {
+		t.Fatalf("pruned %d fresh approvals, %v", n, err)
+	}
+	now = now.Add(91 * 24 * time.Hour)
+	if n, err := service.PruneApprovals(ctx); err != nil || n != 3 {
+		t.Fatalf("pruned %d approvals, %v", n, err)
+	}
+	if n := pending(); n != 1 {
+		t.Fatalf("%d approvals left", n)
 	}
 }

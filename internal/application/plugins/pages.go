@@ -153,6 +153,9 @@ func (s *Service) handleBridgeCall(ctx context.Context, r BridgeCallRequest) (*d
 	if err != nil {
 		return nil, err
 	}
+	if err := s.admit(ctx, c); err != nil {
+		return nil, err
+	}
 	in, v := sv.install, sv.version
 	if name, t, ok := plugin.Split(tool); ok && name == in.PluginID {
 		tool = t

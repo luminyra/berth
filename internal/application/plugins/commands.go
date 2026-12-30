@@ -60,6 +60,7 @@ type commands struct {
 	decideAppApproval writ.Command[DecideAppApprovalRequest, *plugin.Approval]
 	cancelApproval    writ.Command[CancelApprovalRequest, Receipt]
 	expireApprovals   writ.Command[ExpireApprovalsRequest, int]
+	pruneApprovals    writ.Command[PruneApprovalsRequest, int]
 
 	// Page & bridge writes.
 	openPage         writ.Command[OpenPageRequest, OpenedPage]
@@ -144,6 +145,7 @@ func (s *Service) commands() *commands {
 			decideAppApproval: writ.NewCommand("plugins.DecideAppApproval", writ.Func[DecideAppApprovalRequest, *plugin.Approval](s.handleDecideForApp), plain...),
 			cancelApproval:    writ.NewCommand("plugins.CancelApproval", writ.Func[CancelApprovalRequest, Receipt](s.handleCancelApproval), plain...),
 			expireApprovals:   writ.NewCommand("plugins.ExpireApprovals", writ.Func[ExpireApprovalsRequest, int](s.handleExpireApprovals), plain...),
+			pruneApprovals:    writ.NewCommand("plugins.PruneApprovals", writ.Func[PruneApprovalsRequest, int](s.handlePruneApprovals), plain...),
 
 			// Pages & bridge.
 			openPage:         writ.NewCommand("plugins.OpenPage", writ.Func[OpenPageRequest, OpenedPage](s.handleOpenPage), plain...),

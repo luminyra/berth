@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"encoding/json/jsontext"
+	"errors"
 	"fmt"
 	"log/slog"
 	"maps"
@@ -262,13 +263,17 @@ func (s *Service) permission(c Caller, e entry) plugin.Permission {
 	}.Decide()
 }
 
-// run calls an entry's tool.
-func (s *Service) run(ctx context.Context, c Caller, e entry, args json.RawMessage) (*dock.Result, error) {
-	if s.o.Limits != nil {
-		if err := s.o.Limits.Allow(ctx, c.App, c.Actor()); err != nil {
-			return nil, err
-		}
+// admit charges a tool call to its caller's rate. Each call is charged
+// once, when it is made, whether it runs, waits for approval or is refused.
+func (s *Service) admit(ctx context.Context, c Caller) error {
+	if s.o.Limits == nil {
+		return nil
 	}
+	return s.o.Limits.Allow(ctx, c.App, c.Actor())
+}
+
+// run calls an entry's tool, for a call that was admitted.
+func (s *Service) run(ctx context.Context, c Caller, e entry, args json.RawMessage) (*dock.Result, error) {
 	t, err := s.target(ctx, c, e.install, e.version)
 	if err != nil {
 		return nil, err
@@ -336,6 +341,13 @@ func (s *Service) serverFor(ctx context.Context, c Caller, pluginID string, entr
 		Instructions: s.instructions(entries, pluginID),
 		Identity:     dock.Static(principal(c)),
 		Authorize: func(ctx context.Context, t dock.Tool, call dock.Call) (dock.Decision, error) {
+			if err := s.admit(ctx, c); err != nil {
+				msg, ok := errs.Public.Outer(err)
+				if !ok {
+					return dock.Decision{}, err
+				}
+				return dock.Decision{Effect: dock.Deny, Reason: msg}, nil
+			}
 			e, ok := byName[t.Name()]
 			if !ok {
 				return dock.Decision{Effect: dock.Deny}, nil
@@ -353,7 +365,14 @@ func (s *Service) serverFor(ctx context.Context, c Caller, pluginID string, entr
 		AllowedHosts: s.o.MCPHosts,
 		Observer: func(ctx context.Context, ev dock.Event) {
 			e, ok := byName[ev.Tool]
-			attrs := map[string]any{"tool": ev.Tool, "outcome": string(ev.Outcome), "duration_ms": ev.Duration.Milliseconds(), "digest": ev.Digest}
+			if s.overLimit(ctx, c, ev) {
+				return
+			}
+			tool := ev.Tool
+			if !ok && len(tool) > maxToolName {
+				tool = tool[:maxToolName]
+			}
+			attrs := map[string]any{"tool": strings.ToValidUTF8(tool, ""), "outcome": string(ev.Outcome), "duration_ms": ev.Duration.Milliseconds(), "digest": ev.Digest}
 			if ev.Ticket != "" {
 				attrs["approval"] = ev.Ticket
 			}
@@ -380,6 +399,25 @@ func (s *Service) serverFor(ctx context.Context, c Caller, pluginID string, entr
 	}
 	s.addTools(ctx, srv, tools)
 	return srv, nil
+}
+
+// maxToolName is the longest name dock gives a tool. A caller may ask for a
+// longer one, which the audit trail need not keep whole.
+const maxToolName = 128
+
+// overLimit reports whether a call went past its caller's rate. Such a call
+// did nothing and leaves no audit record, which would let the caller fill
+// the trail at any rate. dock refuses calls of unknown tools and with
+// invalid arguments before it authorizes them, so those are charged here.
+func (s *Service) overLimit(ctx context.Context, c Caller, ev dock.Event) bool {
+	switch {
+	case ev.Approved:
+		return false
+	case ev.Outcome == dock.OutcomeUnknownTool, ev.Outcome == dock.OutcomeInvalid:
+		return errors.Is(s.admit(ctx, c), plugin.ErrRateLimited)
+	}
+	msg, _ := errs.Public.Outer(plugin.ErrRateLimited)
+	return ev.Outcome == dock.OutcomeDenied && ev.Reason == msg
 }
 
 // addTools adds tools at once, since each Add copies the server's table.

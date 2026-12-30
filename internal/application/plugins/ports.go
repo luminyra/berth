@@ -77,6 +77,10 @@ type Store interface {
 	// FindApproval returns the newest approval for exactly this call.
 	FindApproval(ctx context.Context, key ApprovalKey) (*plugin.Approval, error)
 	Approvals(ctx context.Context, f ApprovalFilter) ([]*plugin.Approval, error)
+	// PendingApprovals counts a caller's approvals that wait at now.
+	PendingApprovals(ctx context.Context, app, caller string, now time.Time) (int, error)
+	// PruneApprovals deletes up to limit approvals that ended before before.
+	PruneApprovals(ctx context.Context, before time.Time, limit int) (int, error)
 	// ExpiredApprovals returns pending approvals past their time.
 	ExpiredApprovals(ctx context.Context, now time.Time, limit int) ([]*plugin.Approval, error)
 	// StaleApprovals returns running approvals decided before before.

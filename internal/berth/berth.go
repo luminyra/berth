@@ -209,7 +209,8 @@ func assemble(ctx context.Context, cfg Config, o Options, base *slog.Logger, onC
 		Notifier: webhooks.Queue{Q: queue}, Hooks: webhooks.Queue{Q: queue}, Audit: auditLog, IDs: ids.V7{},
 		Pages: secrets.Pages{Signer: signer, Audience: public, TTL: cfg.Pages.TokenTTL}, PagesURL: pagesURL, BridgeURL: public + "/v1/bridge",
 		Limits: limiter, Apps: policies, CallbackURL: public + "/oauth/callback",
-		ApprovalTTL: cfg.Approvals.TTL, ApprovalReuse: cfg.Approvals.Reuse, MaxPackage: cfg.Market.MaxPackage,
+		ApprovalTTL: cfg.Approvals.TTL, ApprovalReuse: cfg.Approvals.Reuse,
+		ApprovalKeep: cfg.Approvals.Keep, MaxPending: cfg.Approvals.MaxPending, MaxPackage: cfg.Market.MaxPackage,
 		Version: o.Version, MCPHosts: cfg.HTTP.MCPHosts, Logger: logger,
 	}
 	if pool != nil {
@@ -345,6 +346,10 @@ func assemble(ctx context.Context, cfg Config, o Options, base *slog.Logger, onC
 		tick.Job{Name: "call-limits", Schedule: tick.Every(time.Minute), Timeout: time.Minute, Run: limiter.Prune},
 		tick.Job{Name: "approvals", Schedule: tick.Every(time.Minute), Timeout: time.Minute, Run: func(ctx context.Context) error {
 			_, err := service.ExpireApprovals(ctx)
+			return err
+		}},
+		tick.Job{Name: "approval-history", Schedule: tick.Every(time.Hour), Timeout: 10 * time.Minute, Run: func(ctx context.Context) error {
+			_, err := service.PruneApprovals(ctx)
 			return err
 		}},
 	)

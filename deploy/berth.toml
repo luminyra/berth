@@ -88,6 +88,16 @@ dir = "/var/lib/berth"
 per_minute = 120
 burst = 30
 
+[approvals]
+# How long an approval waits for a decision, and how long a decided one
+# answers the same call again.
+ttl = "24h"
+reuse = "10m"
+# How long an ended approval is kept, with its arguments and result.
+keep = "2160h"
+# The most approvals that one caller may have waiting.
+max_pending = 100
+
 [hosted]
 # isle runs hosted plugins in sandboxes, for plugins from anyone; process
 # runs them as local Bun processes, for development and trusted plugins

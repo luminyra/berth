@@ -153,6 +153,10 @@ func (f *fakeApprovalStore) Install(context.Context, string) (*plugin.Install, e
 
 func (f *fakeApprovalStore) LockCall(context.Context, ApprovalKey) error { return nil }
 
+func (f *fakeApprovalStore) PendingApprovals(context.Context, string, string, time.Time) (int, error) {
+	return 0, nil
+}
+
 func (f *fakeApprovalStore) FindApproval(context.Context, ApprovalKey) (*plugin.Approval, error) {
 	if f.approval == nil {
 		return nil, plugin.ErrNotFound

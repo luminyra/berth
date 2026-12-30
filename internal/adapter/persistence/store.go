@@ -645,6 +645,23 @@ func (s *Store) StaleApprovals(ctx context.Context, before time.Time, limit int)
 	return out, err
 }
 
+func (s *Store) PendingApprovals(ctx context.Context, app, caller string, now time.Time) (int, error) {
+	return s.db.Get[int](ctx, `SELECT count(*) FROM approvals
+		WHERE app_id = @app AND caller_id = @caller AND state = 'pending' AND expires_at > @now`,
+		cask.Args{"app": app, "caller": caller, "now": now})
+}
+
+func (s *Store) PruneApprovals(ctx context.Context, before time.Time, limit int) (int, error) {
+	res, err := s.db.Exec(ctx, `DELETE FROM approvals WHERE id IN (SELECT id FROM approvals
+		WHERE state NOT IN ('pending', 'running') AND decided_at < @before ORDER BY decided_at LIMIT @limit)`,
+		cask.Args{"before": before, "limit": limit})
+	if err != nil {
+		return 0, err
+	}
+	n, err := res.RowsAffected()
+	return int(n), err
+}
+
 func (s *Store) LockCall(ctx context.Context, key plugins.ApprovalKey) error {
 	raw, err := json.Marshal(key)
 	if err != nil {

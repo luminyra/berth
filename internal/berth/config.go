@@ -252,6 +252,11 @@ type Limits struct {
 type Approvals struct {
 	TTL   time.Duration `toml:"ttl" env:"TTL" default:"24h"`
 	Reuse time.Duration `toml:"reuse" env:"REUSE" default:"10m"`
+	// Keep is how long an approval, with its arguments and result, is kept
+	// after it ended. The audit trail still tells of it.
+	Keep time.Duration `toml:"keep" env:"KEEP" default:"2160h"`
+	// MaxPending bounds the approvals that one caller has waiting.
+	MaxPending int `toml:"max_pending" env:"MAX_PENDING" default:"100"`
 }
 
 // Market tunes the sync of the sources.
@@ -412,6 +417,7 @@ func (c *Config) Validate() error {
 		p.Addf("internal.disabled", "isle cells fetch their jobs from the internal listener unless hosted.isle.cell_addr is set")
 	}
 	p.Check("limits", c.Limits.validate())
+	p.Check("approvals", c.Approvals.validate())
 	return p.Err()
 }
 
@@ -567,6 +573,17 @@ func (h Hosted) validate() error {
 func (l Limits) validate() error {
 	if l.PerMinute <= 0 || l.Burst <= 0 {
 		return errors.New("per_minute and burst must be positive")
+	}
+	return nil
+}
+
+// validate checks what keeps approvals bounded.
+func (a Approvals) validate() error {
+	if a.MaxPending <= 0 {
+		return errors.New("max_pending must be positive")
+	}
+	if a.Keep <= 0 || a.Keep < a.Reuse {
+		return errors.New("keep must be positive and no shorter than reuse")
 	}
 	return nil
 }

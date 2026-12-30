@@ -8,6 +8,8 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Security
 
+- Every `tools/call` counts against its caller's rate, not only those that run a tool: calls that wait for approval, are denied, or name a tool that does not exist count as well. Calls past the rate leave no audit record. An approved call runs without counting twice.
+- A caller has at most `approvals.max_pending` (100) approvals waiting, and a call whose arguments are larger than 256 KiB cannot wait for approval. Approvals are deleted `approvals.keep` (90 days) after they ended; the audit trail keeps its record of them.
 - **Breaking:** An OAuth sign-in to a plugin is finished by the user who started it. `GET /oauth/callback` stores no tokens any more: it returns to the app with `berth_auth=confirm` and a `berth_ticket`, which the app passes to the new `CompleteAuthorization` (`POST /v1/installs/{install_id}:completeAuthorization`) with its user's access token. `StartAuthorization` requires `return_url`. `berth_auth` is no longer `ok` or `failed`. See [Finishing a sign-in](README.md#finishing-a-sign-in).
 - The console API under `/v1/console/` takes a Ward access token alone. It no longer accepts the signed `Identity-*` headers of a gateway, which every service that holds the gateway secret can make. A gateway in front must pass `Authorization` on. The API for users and `/mcp` accept both as before.
 

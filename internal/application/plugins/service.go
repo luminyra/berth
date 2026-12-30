@@ -94,6 +94,10 @@ type Options struct {
 	// ApprovalTTL is how long an approval waits; ApprovalReuse is how long
 	// a decided one answers the same call again.
 	ApprovalTTL, ApprovalReuse time.Duration
+	// ApprovalKeep is how long an approval is kept after it ended.
+	ApprovalKeep time.Duration
+	// MaxPending bounds the approvals that one caller has waiting.
+	MaxPending int
 	// ToolsTTL is how long a remote server's tool list is cached.
 	ToolsTTL time.Duration
 	// MaxPackage bounds a package tarball.
@@ -134,6 +138,12 @@ func New(o Options) (*Service, error) {
 	}
 	if o.ApprovalReuse <= 0 {
 		o.ApprovalReuse = 10 * time.Minute
+	}
+	if o.ApprovalKeep <= 0 {
+		o.ApprovalKeep = 90 * 24 * time.Hour
+	}
+	if o.MaxPending <= 0 {
+		o.MaxPending = 100
 	}
 	if o.ToolsTTL <= 0 {
 		o.ToolsTTL = 5 * time.Minute
