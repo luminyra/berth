@@ -3,7 +3,7 @@
 A Go client of [berth](https://github.com/luminyra/berth) for an app's backend.
 
 ```go
-import berth "github.com/luminyra/berth/sdk"
+import berth "github.com/luminyra/berth/sdk/go"
 
 c, err := berth.Dial(berth.ClientConfig{Address: "berth:9090", AdminKey: key})
 id, queued, err := c.Publish(ctx, berth.Event{Type: "message.created", UserIDs: []string{uid}, Data: msg})
@@ -25,7 +25,7 @@ The webhook handler answers 204 once your function returns nil, and 500 when it 
 
 ## Interactive console
 
-Use `github.com/luminyra/berth/sdk/console` from a Go tool or a backend
+Use `github.com/luminyra/berth/sdk/go/console` from a Go tool or a backend
 acting for a signed-in Ward user. Pass the raw access token on each call.
 The client holds no session state. Berth verifies the user's delegated
 roles on every request. The capabilities returned by `Me` are independent.
@@ -35,7 +35,7 @@ import (
     "context"
 
     pluginv1 "github.com/luminyra/berth/api/gen/go/berth/plugin/v1"
-    "github.com/luminyra/berth/sdk/console"
+    "github.com/luminyra/berth/sdk/go/console"
 )
 
 func pending(ctx context.Context, origin, token, cursor string) (*pluginv1.ListApprovalsResponse, error) {

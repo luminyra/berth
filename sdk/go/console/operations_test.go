@@ -10,7 +10,7 @@ import (
 	"testing"
 
 	pluginv1 "github.com/luminyra/berth/api/gen/go/berth/plugin/v1"
-	"github.com/luminyra/berth/sdk/console"
+	"github.com/luminyra/berth/sdk/go/console"
 )
 
 const token = "ward.user.session"

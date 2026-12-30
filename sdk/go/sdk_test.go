@@ -14,7 +14,7 @@ import (
 
 	pluginv1 "github.com/luminyra/berth/api/gen/go/berth/plugin/v1"
 	"github.com/luminyra/berth/event"
-	berth "github.com/luminyra/berth/sdk"
+	berth "github.com/luminyra/berth/sdk/go"
 	"github.com/luminyra/hail"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/metadata"

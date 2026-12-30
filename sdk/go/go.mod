@@ -1,4 +1,4 @@
-module github.com/luminyra/berth/sdk
+module github.com/luminyra/berth/sdk/go
 
 go 1.27
 

@@ -12,7 +12,7 @@
 // The package is named berth and its path ends in sdk, so import it by
 // name:
 //
-//	import berth "github.com/luminyra/berth/sdk"
+//	import berth "github.com/luminyra/berth/sdk/go"
 package berth
 
 import (
