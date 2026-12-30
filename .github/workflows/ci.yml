@@ -19,3 +19,7 @@ jobs:
     with:
       # The end-to-end tests run hosted plugins, on the Bun of deploy/host.Dockerfile.
       bun-version: '1.3.x'
+
+  clients:
+    # The generated code is current, and the tests of the TypeScript, Kotlin and Swift clients.
+    uses: luminyra/.github/.github/workflows/clients.yml@main

@@ -18,7 +18,8 @@ test('only the reviewed user methods are exposed', () => {
 
 test('binds the HTTP path, body, credentials and abort signal', async () => {
   const { options, calls } = recording()
-  const signal = new AbortController().signal
+  const controller = new AbortController()
+  const { signal } = controller
   const client = new BerthClient(options)
   await client.getPlugin({ pluginId: 'x/y' }, signal)
   assert.equal(calls[0].method, 'GET')
@@ -27,13 +28,21 @@ test('binds the HTTP path, body, credentials and abort signal', async () => {
   assert.equal(calls[0].headers.get('Authorization'), 'Bearer current')
   assert.equal(calls[0].credentials, 'omit')
   assert.equal(calls[0].redirect, 'error')
-  assert.equal(calls[0].signal, signal)
+
+  let sent
+  const stuck = new BerthClient({ ...options, fetch: (_, init) => new Promise((_, reject) => {
+    sent = init.signal
+    sent.addEventListener('abort', () => reject(sent.reason))
+    controller.abort()
+  }) })
+  await assert.rejects(stuck.getPlugin({ pluginId: 'x/y' }, signal), { name: 'AbortError' })
+  assert.ok(sent.aborted)
 })
 
 test('rejects service keys and reports HTTP errors', async () => {
   const options = { baseUrl: 'https://gateway.test',
     fetch: async () => Response.json({ code: 'DENIED' }, { status: 403 }) }
-  for (const accessToken of ['sk_example', 'ward_sk_example', 'till_sk_example', 'parley_sk_example']) {
+  for (const accessToken of ['sk_example', 'ward_sk_example', 'till_sk_example', 'parley_sk_example', 'berth_enroll_example', 'my-app_enroll_example']) {
     await assert.rejects(new BerthClient({ ...options, accessToken }).getPlugin({ pluginId: 'x/y' }), TypeError)
   }
   await assert.rejects(new BerthClient({ ...options, accessToken: 'user' }).getPlugin({ pluginId: 'x/y' }),
