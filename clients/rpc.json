@@ -1,0 +1,5 @@
+{
+  "plugin/v1/plugins": {
+    "PluginService": "ListPlugins GetPlugin ListInstalls InstallPlugin UpdateInstall UninstallPlugin SetCredential DeleteCredential StartAuthorization ListApprovals DecideApproval ListInstallTools OpenPage"
+  }
+}

@@ -6,6 +6,10 @@ berth is the plugin platform of luminyra's apps. An app's users install plugins.
 
 <p align="center"><img src="https://images.luminyra.dev/luminyra/github/berth/cover.webp" alt="Two rowboats are tied to a wooden pier with one berth open." width="640"></p>
 
+**Client SDKs** · [TypeScript](clients/typescript) · [Swift](clients/apple) · [Kotlin](clients/android)
+
+Use these clients for plugin installs, authorization and approvals. Keep application secrets on the backend with the [Go SDK](sdk).
+
 - **Two runtimes.** A *remote* plugin is an MCP server at a URL, with a manifest. berth proxies its tools with the user's credential or OAuth 2.1 sign-in. A *hosted* plugin is an npm package in [magpie](https://github.com/yetone/magpie)'s community format. berth runs it in a Bun host, so magpie-community tool plugins run unchanged.
 - **One MCP endpoint per agent.** `/mcp` serves every tool the caller's installs give, named `<plugin>__<tool>`. `/mcp/plugins/{plugin}` serves one plugin's tools by their own names. Both speak Streamable HTTP through [dock](https://github.com/luminyra/dock), and calls run as the agent's owner.
 - **A market.** Operators add registries (magpie's `registry.json`) and import packages. Every tarball is checked against its sha512 integrity. A version from an untrusted source waits for review. Each app allows plugins, pins versions and overrides tool permissions.
