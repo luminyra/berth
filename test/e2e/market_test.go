@@ -18,7 +18,7 @@ import (
 // packages it lists on npm, checks each tarball's sha512 integrity,
 // and holds the versions of an untrusted source for review.
 func TestMarketSync(t *testing.T) {
-	e := start(t)
+	e := startHosted(t)
 	userToken := e.ward.token(t, user, map[string]any{"sid": "s1"})
 	tgz := testkit.Calc(t)
 	var reg *httptest.Server

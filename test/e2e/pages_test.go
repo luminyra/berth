@@ -36,7 +36,7 @@ func get(t *testing.T, url string) (int, http.Header, string) {
 // page's bridge token calls the plugin's tools and options as the user,
 // and nothing else.
 func TestPageAndBridge(t *testing.T) {
-	e := start(t)
+	e := startHosted(t)
 	userToken := e.ward.token(t, user, map[string]any{"sid": "s1"})
 	agentToken := e.ward.token(t, agent, map[string]any{"machine_kind": "agent", "owner_id": user})
 	tgz := testkit.Pack(t, filepath.Join(testkit.Root(), "testdata", "notes"))

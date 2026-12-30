@@ -26,7 +26,7 @@ func TestDelegatedEnrollmentAcrossReplicas(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e := startConfigured(t, "enrollment_role=\"enroll\"\nenrollment_targets=[\"workload\",\"existing\"]", fmt.Sprintf("[[apps]]\nid=\"workload\"\nrequires_enrollment=true\nadmin_keys=[{name=\"client\",id=%q,hash=\"%x\"}]\n[[apps]]\nid=\"existing\"\n", record.ID, record.Hash))
+	e := startConfigured(t, false, "enrollment_role=\"enroll\"\nenrollment_targets=[\"workload\",\"existing\"]", fmt.Sprintf("[[apps]]\nid=\"workload\"\nrequires_enrollment=true\nadmin_keys=[{name=\"client\",id=%q,hash=\"%x\"}]\n[[apps]]\nid=\"existing\"\n", record.ID, record.Hash))
 	// A second replica reads the same PostgreSQL schema with the same policy.
 	config := e.config
 	for _, addr := range []string{strings.TrimPrefix(e.api, "http://"), strings.TrimPrefix(e.pages, "http://")} {

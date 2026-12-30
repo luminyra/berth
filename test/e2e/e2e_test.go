@@ -103,6 +103,7 @@ func remoteServer(t *testing.T) (string, *int) {
 		t.Fatal(err)
 	}
 	wiped := new(int)
+	testCtx := t.Context()
 	var mu sync.Mutex
 	type greetIn struct {
 		Name string `json:"name"`
@@ -114,9 +115,15 @@ func remoteServer(t *testing.T) (string, *int) {
 		dock.NewTool("wipe", dock.Spec{Description: "Wipes a folder.", Input: dock.Object(dock.Required("folder", dock.String()))}, func(ctx context.Context, in struct {
 			Folder string `json:"folder"`
 		}) (*dock.Result, error) {
-			if in.Folder == "/slow" { // runs until berth gives up on it
-				<-ctx.Done()
-				return nil, ctx.Err()
+			if in.Folder == "/slow" {
+				// The MCP call can outlive the client. Release it before
+				// httptest.Server.Close waits for the tool's own deadline.
+				select {
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				case <-testCtx.Done():
+					return nil, testCtx.Err()
+				}
 			}
 			mu.Lock()
 			defer mu.Unlock()
@@ -144,11 +151,15 @@ type env struct {
 	log      *logBuffer
 }
 
-func start(t *testing.T) *env { return startConfigured(t, "", "") }
+func start(t *testing.T) *env       { return startConfigured(t, false, "", "") }
+func startHosted(t *testing.T) *env { return startConfigured(t, true, "", "") }
 
-func startConfigured(t *testing.T, controller, additional string) *env {
+func startConfigured(t *testing.T, requireHosted bool, controller, additional string) *env {
 	bun, err := exec.LookPath("bun")
-	if err != nil {
+	runtime := "off"
+	if err == nil {
+		runtime = "process"
+	} else if requireHosted {
 		t.Skip("bun is not installed")
 	}
 	w := startWard(t)
@@ -222,7 +233,7 @@ bridge_key = %[10]q
 dir = %[11]q
 
 [hosted]
-runtime = "process"
+runtime = %[16]q
 bun = %[12]q
 dir = %[13]q
 
@@ -233,7 +244,7 @@ allow = ["127.0.0.0/8"]
 [log]
 level = "debug"
 `, keys["operator"][1], appID, keys["admin"][1], issuer, w.url, casktest.URL(t, "BERTH_TEST_DATABASE_URL"), httpAddr, pagesAddr,
-		"1:"+safe.GenerateKey(), base64.StdEncoding.EncodeToString(bridge), filepath.Join(dir, "blobs"), bun, filepath.Join(dir, "cells"), controller, additional)
+		"1:"+safe.GenerateKey(), base64.StdEncoding.EncodeToString(bridge), filepath.Join(dir, "blobs"), bun, filepath.Join(dir, "cells"), controller, additional, runtime)
 	e := &env{t: t, ward: w, operator: keys["operator"][0], admin: keys["admin"][0], log: &logBuffer{}, config: config}
 	return runConfigured(t, e)
 }
@@ -410,7 +421,7 @@ type install struct {
 }
 
 func TestAgentCallsHostedAndRemotePlugins(t *testing.T) {
-	e := start(t)
+	e := startHosted(t)
 	remoteURL, wiped := remoteServer(t)
 	userToken := e.ward.token(t, user, map[string]any{"sid": "s1"})
 	agentToken := e.ward.token(t, agent, map[string]any{"machine_kind": "agent", "owner_id": user})

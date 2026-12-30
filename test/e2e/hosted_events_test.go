@@ -18,7 +18,7 @@ import (
 // A real process cell refuses the first attempt. The queue must retry the
 // same event before delivering the next one to that install.
 func TestHostedEvents(t *testing.T) {
-	e := start(t)
+	e := startHosted(t)
 	token := e.ward.token(t, user, map[string]any{"sid": "s1"})
 	importPackage := func(id, dir string, want int) {
 		t.Helper()
