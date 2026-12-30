@@ -6,6 +6,14 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-31
+
+Released as `v0.7.0`.
+
+### Dependencies
+
+- Require `ward/api v0.11.1`, `ward/sdk v0.15.0`.
+
 ### Changed
 
 - clients: A request takes at most 30 seconds, in Swift 30 seconds without data, plus the wait of a long poll. TypeScript waited without a limit; set `timeoutMs` for another one.
