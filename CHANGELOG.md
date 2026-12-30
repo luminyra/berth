@@ -15,6 +15,18 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - clients: A response with an enum value newer than the client no longer fails in Swift or loses the value in Kotlin. Swift has `.unknown(String)`, so a `switch` needs a `default`. Kotlin enums are value classes with the same constants, whose `name` is what the server sent: `entries` and `valueOf` are gone, and a `when` needs an `else`.
 - clients: Kotlin refuses an enrollment key with a service prefix, such as `berth_enroll_`, as TypeScript and Swift do.
 
+## [sdk 0.4.0, event 0.1.1] - 2026-12-31
+
+Released as `sdk/v0.4.0`, `event/v0.1.1`.
+
+### Added
+
+- sdk: `sdk/console` calls the console API as a signed-in Ward user: plugins and approvals of an app, plugin sources and versions, enrollment, hosted servers and the audit log.
+
+### Changed
+
+- event: The comment of `State` names `cancelled`, which `approval.decided` already carried.
+
 ## [0.6.0] - 2026-12-30
 
 Released as `v0.6.0`.
