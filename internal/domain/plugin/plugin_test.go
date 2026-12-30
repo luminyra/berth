@@ -323,3 +323,18 @@ func TestCatalog(t *testing.T) {
 		t.Fatal("helpers")
 	}
 }
+
+func TestMisleading(t *testing.T) {
+	for args, want := range map[string]string{
+		`{"to":"a@example.com"}`:                    "",
+		"{\"text\":\"שלום\u200f, 👩\u200d💻\u200e\"}": "",
+		"{\"file\":\"a\u202egnp.exe\"}":             "U+202E",
+		"{\"a\u2066b\":1}":                          "U+2066",
+		"{\"text\":\"a\u2028b\"}":                   "U+2028",
+		"{\"text\":\"hi\U000e0041\"}":               "U+E0041",
+	} {
+		if got := Misleading([]byte(args)); got != want {
+			t.Errorf("Misleading(%+q) = %q, want %q", args, got, want)
+		}
+	}
+}

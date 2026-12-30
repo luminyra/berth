@@ -414,7 +414,7 @@ func TestCallsThatWaitAreBounded(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pending := func() int {
+	kept := func() int {
 		t.Helper()
 		page, err := service.Approvals(ctx, user, plugins.ApprovalQuery{Limit: 200})
 		if err != nil {
@@ -433,7 +433,7 @@ func TestCallsThatWaitAreBounded(t *testing.T) {
 	// Each call of a batch counts, though none runs.
 	limit.left.Store(2)
 	post(t, srv, batch("echo", 20))
-	if n := pending(); n != 2 || len(log.events) != 2 {
+	if n := kept(); n != 2 || len(log.events) != 2 {
 		t.Fatalf("%d approvals and %d audit records within a rate of 2", n, len(log.events))
 	}
 	// So does each call of a tool that does not exist.
@@ -446,7 +446,7 @@ func TestCallsThatWaitAreBounded(t *testing.T) {
 	// still finds those it has.
 	limit.left.Store(1000)
 	post(t, srv, batch("echo", 20))
-	if n := pending(); n != 3 {
+	if n := kept(); n != 3 {
 		t.Fatalf("%d approvals wait, want 3", n)
 	}
 	if out := post(t, srv, toolCall("echo", `{"n":99}`)); !strings.Contains(string(out), "Too many calls wait for approval") {
@@ -460,6 +460,11 @@ func TestCallsThatWaitAreBounded(t *testing.T) {
 		t.Fatalf("after the others expired: %s", out)
 	}
 
+	// Escaped or not, what could mislead the approver opens no approval.
+	if out := post(t, srv, toolCall("echo", `{"file":"a\u202egnp.exe"}`)); !strings.Contains(string(out), "U+202E") || kept() != 4 {
+		t.Fatalf("misleading arguments: %s", out)
+	}
+
 	// Ended approvals are forgotten in the end, waiting ones are not.
 	if _, err := service.ExpireApprovals(ctx); err != nil {
 		t.Fatal(err)
@@ -471,7 +476,7 @@ func TestCallsThatWaitAreBounded(t *testing.T) {
 	if n, err := service.PruneApprovals(ctx); err != nil || n != 3 {
 		t.Fatalf("pruned %d approvals, %v", n, err)
 	}
-	if n := pending(); n != 1 {
+	if n := kept(); n != 1 {
 		t.Fatalf("%d approvals left", n)
 	}
 }

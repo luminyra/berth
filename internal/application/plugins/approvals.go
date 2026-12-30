@@ -105,6 +105,9 @@ func (a approvals) Request(ctx context.Context, call dock.Call) (dock.Ticket, er
 	if len(call.Arguments) > maxApprovalArguments {
 		return dock.Ticket{State: dock.TicketDenied, Reason: "The arguments are larger than 256 KiB, which is too long to approve."}, nil
 	}
+	if char := plugin.Misleading(call.Arguments); char != "" {
+		return dock.Ticket{State: dock.TicketDenied, Reason: "The arguments contain " + char + ", which can hide text or change its order, so nobody can approve them. Send them without it."}, nil
+	}
 	e, ok := a.byName[call.Tool]
 	if !ok {
 		return dock.Ticket{}, errs.Wrap(plugin.ErrNotFound, "no tool "+call.Tool)

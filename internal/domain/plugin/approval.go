@@ -1,8 +1,12 @@
 package plugin
 
 import (
+	"bytes"
 	"encoding/json"
+	"fmt"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/luminyra/writ"
 )
@@ -54,6 +58,30 @@ type Approval struct {
 	CreatedAt time.Time
 	DecidedAt time.Time
 	ExpiresAt time.Time
+}
+
+// misleading are the characters that only serve to hide text or to show it
+// in another order than it has: line separators, the embeddings, overrides
+// and isolates of bidirectional text, and tags, a hidden copy of ASCII. The
+// marks and joiners that scripts and emoji need are not among them.
+var misleading = &unicode.RangeTable{
+	R16: []unicode.Range16{
+		{Lo: 0x2028, Hi: 0x202e, Stride: 1},
+		{Lo: 0x2066, Hi: 0x2069, Stride: 1},
+	},
+	R32: []unicode.Range32{{Lo: 0xe0000, Hi: 0xe007f, Stride: 1}},
+}
+
+// Misleading returns the first character of a call's canonical arguments
+// that could make them read differently to an approver from what they say,
+// such as U+202E, or "".
+func Misleading(args []byte) string {
+	i := bytes.IndexFunc(args, func(r rune) bool { return unicode.Is(misleading, r) })
+	if i < 0 {
+		return ""
+	}
+	r, _ := utf8.DecodeRune(args[i:])
+	return fmt.Sprintf("U+%04X", r)
 }
 
 // Approval events, which berth tells the app's backend of.
