@@ -113,7 +113,7 @@ func startAuthServer(t *testing.T, expiresIn int) *authServer {
 
 // A user signs in to a remote plugin with OAuth 2.1: berth discovers the
 // authorization server, registers itself, sends the user there with PKCE,
-// trades the code on the callback, keeps the tokens sealed, and the
+// trades the code once the app returns it as that user, keeps the tokens sealed, and the
 // agent's calls carry the access token.
 func TestOAuthSignIn(t *testing.T) {
 	e := start(t)
@@ -129,9 +129,9 @@ func TestOAuthSignIn(t *testing.T) {
 	if names := e.tools("/mcp", agentToken); strings.Contains(strings.Join(names, " "), "mail__") {
 		t.Fatalf("tools before the sign-in: %v", names)
 	}
-	// A return URL the app did not list is refused, as are those that
+	// No return URL and one the app did not list are refused, as are those that
 	// only begin with the text of one it did.
-	for _, evil := range []string{"https://evil.test/", "https://app.test.evil.test/", "https://app.test@evil.test/"} {
+	for _, evil := range []string{"", "https://evil.test/", "https://app.test.evil.test/", "https://app.test@evil.test/"} {
 		e.call("POST", "/v1/installs/"+in.ID+":authorize", userToken, map[string]any{"returnUrl": evil}, 400, nil)
 	}
 	var started struct {
@@ -156,9 +156,20 @@ func TestOAuthSignIn(t *testing.T) {
 	if status != http.StatusFound || loc == nil {
 		t.Fatalf("callback: %d, no redirect", status)
 	}
-	if !strings.HasPrefix(loc.String(), "https://app.test/plugins?") || loc.Query().Get("berth_auth") != "ok" || loc.Query().Get("berth_install") != in.ID {
+	if !strings.HasPrefix(loc.String(), "https://app.test/plugins?") || loc.Query().Get("berth_auth") != "confirm" || loc.Query().Get("berth_install") != in.ID {
 		t.Fatalf("callback went to %s", loc)
 	}
+	// Someone else who consented cannot finish the sign-in for its user,
+	// nor is it finished before its user does.
+	complete := "/v1/installs/" + in.ID + ":completeAuthorization"
+	ticket := map[string]any{"ticket": loc.Query().Get("berth_ticket")}
+	e.call("POST", complete, e.ward.token(t, "0190a1b2-0000-7000-8000-000000000002", map[string]any{"sid": "s2"}), ticket, 400, nil)
+	e.call("POST", complete, agentToken, ticket, 400, nil)
+	if names := e.tools("/mcp", agentToken); strings.Contains(strings.Join(names, " "), "mail__") {
+		t.Fatalf("tools before its user finished the sign-in: %v", names)
+	}
+	e.call("POST", complete, userToken, ticket, 200, nil)
+	e.call("POST", complete, userToken, ticket, 400, nil)
 	// The state is spent: the callback has nowhere to send the browser
 	// back to, and says so.
 	if status, _ := callback(t, e, q.Get("state")); status != http.StatusBadRequest {
@@ -221,8 +232,10 @@ func signIn(t *testing.T, e *env, as *authServer, userToken string) string {
 	as.mu.Lock()
 	as.challenge, as.resource = q.Get("code_challenge"), q.Get("resource")
 	as.mu.Unlock()
-	if status, loc := callback(t, e, q.Get("state")); status != http.StatusFound || loc == nil || loc.Query().Get("berth_auth") != "ok" {
+	if status, loc := callback(t, e, q.Get("state")); status != http.StatusFound || loc == nil || loc.Query().Get("berth_auth") != "confirm" {
 		t.Fatalf("callback: %d %v", status, loc)
+	} else {
+		e.call("POST", "/v1/installs/"+in.ID+":completeAuthorization", userToken, map[string]any{"ticket": loc.Query().Get("berth_ticket")}, 200, nil)
 	}
 	return in.ID
 }

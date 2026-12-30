@@ -41,7 +41,7 @@ func TestLoginLifecycle(t *testing.T) {
 	provider := &loginProvider{}
 	service, err := plugins.New(plugins.Options{
 		Store: f.store, Blobs: blobs.Dir(t.TempDir()), Sealer: noSeal{}, Runtime: &f.runtime, IDs: ids.V7{},
-		Apps: map[string]plugins.AppPolicy{"app": {Open: true}}, CallbackURL: "https://example.test/callback", OAuth: provider,
+		Apps: map[string]plugins.AppPolicy{"app": {Open: true, ReturnURLs: []string{"https://app.test/"}}}, CallbackURL: "https://example.test/callback", OAuth: provider,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -58,15 +58,23 @@ func TestLoginLifecycle(t *testing.T) {
 	}
 	start := func() string {
 		t.Helper()
-		state, err := service.StartAuthorization(ctx, user, "in", "")
+		state, err := service.StartAuthorization(ctx, user, "in", "https://app.test/plugins")
 		if err != nil {
 			t.Fatal(err)
 		}
 		return state
 	}
+	arrive := func(state, code string) string {
+		t.Helper()
+		back, err := service.ReturnAuthorization(ctx, state, code, "")
+		if err != nil || back.Query().Get("berth_auth") != "confirm" {
+			t.Fatalf("return %s: %v, %v", code, back, err)
+		}
+		return back.Query().Get("berth_ticket")
+	}
 	finish := func(state, code string, ok bool) {
 		t.Helper()
-		_, err := service.CompleteAuthorization(ctx, state, code, "")
+		err := service.CompleteAuthorization(ctx, user, "in", arrive(state, code))
 		if ok && err != nil || !ok && !errors.Is(err, plugin.ErrAuthorization) {
 			t.Fatalf("finish %s: %v", code, err)
 		}
@@ -110,4 +118,38 @@ func TestLoginLifecycle(t *testing.T) {
 	provider.duringExchange = func() { upgrade("1") }
 	finish(start(), "superseded", false)
 	check("latest", false)
+	upgrade("2")
+
+	// A sign-in needs an app to return to, where its user is known.
+	if _, err := service.StartAuthorization(ctx, user, "in", ""); !errors.Is(err, plugin.ErrInvalid) {
+		t.Fatalf("a sign-in without a return URL: %v", err)
+	}
+	// Whoever consents, only the user who started the sign-in finishes it,
+	// and the attempts of others neither store a token nor spend it.
+	ticket := arrive(start(), "theirs")
+	before := provider.exchanges
+	for name, c := range map[string]plugins.Caller{
+		"another user":       {App: "app", User: "u2"},
+		"an agent of theirs": {App: "app", User: "u1", Agent: "machine"},
+		"a user of an app":   {App: "other", User: "u1"},
+		"nobody":             {App: "app"},
+		"an organization's":  {App: "app", User: "u2", Org: "u1", OrgRoles: []string{"owner"}},
+	} {
+		if err := service.CompleteAuthorization(ctx, c, "in", ticket); !errors.Is(err, plugin.ErrAuthorization) {
+			t.Errorf("finished by %s: %v", name, err)
+		}
+	}
+	if err := service.CompleteAuthorization(ctx, user, "in", "x"+ticket); !errors.Is(err, plugin.ErrAuthorization) {
+		t.Errorf("an unknown ticket: %v", err)
+	}
+	if provider.exchanges != before {
+		t.Fatalf("exchanged %d codes for others", provider.exchanges-before)
+	}
+	if err := service.CompleteAuthorization(ctx, user, "in", ticket); err != nil {
+		t.Fatal(err)
+	}
+	check("theirs", true)
+	if err := service.CompleteAuthorization(ctx, user, "in", ticket); !errors.Is(err, plugin.ErrAuthorization) {
+		t.Fatalf("a spent ticket: %v", err)
+	}
 }

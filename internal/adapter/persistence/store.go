@@ -482,9 +482,18 @@ func (s *Store) SaveAuthState(ctx context.Context, a plugins.AuthState) error {
 	return err
 }
 
+func (s *Store) AuthState(ctx context.Context, state string) (plugins.AuthState, error) {
+	return s.authState(ctx, `SELECT state, install_id, app_id, user_id, flow, return_url, expires_at
+		FROM oauth_states WHERE state = @state AND NOT claimed`, state)
+}
+
 func (s *Store) TakeAuthState(ctx context.Context, state string) (plugins.AuthState, error) {
-	po, err := s.db.Get[authStatePO](ctx, `UPDATE oauth_states SET claimed=true WHERE state = @state AND NOT claimed
-		RETURNING state, install_id, app_id, user_id, flow, return_url, expires_at`, cask.Args{"state": state})
+	return s.authState(ctx, `UPDATE oauth_states SET claimed=true WHERE state = @state AND NOT claimed
+		RETURNING state, install_id, app_id, user_id, flow, return_url, expires_at`, state)
+}
+
+func (s *Store) authState(ctx context.Context, query, state string) (plugins.AuthState, error) {
+	po, err := s.db.Get[authStatePO](ctx, query, cask.Args{"state": state})
 	if err != nil {
 		return plugins.AuthState{}, notFound(err)
 	}

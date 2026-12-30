@@ -20,19 +20,20 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	PluginService_ListPlugins_FullMethodName        = "/berth.plugin.v1.PluginService/ListPlugins"
-	PluginService_GetPlugin_FullMethodName          = "/berth.plugin.v1.PluginService/GetPlugin"
-	PluginService_ListInstalls_FullMethodName       = "/berth.plugin.v1.PluginService/ListInstalls"
-	PluginService_InstallPlugin_FullMethodName      = "/berth.plugin.v1.PluginService/InstallPlugin"
-	PluginService_UpdateInstall_FullMethodName      = "/berth.plugin.v1.PluginService/UpdateInstall"
-	PluginService_UninstallPlugin_FullMethodName    = "/berth.plugin.v1.PluginService/UninstallPlugin"
-	PluginService_SetCredential_FullMethodName      = "/berth.plugin.v1.PluginService/SetCredential"
-	PluginService_DeleteCredential_FullMethodName   = "/berth.plugin.v1.PluginService/DeleteCredential"
-	PluginService_StartAuthorization_FullMethodName = "/berth.plugin.v1.PluginService/StartAuthorization"
-	PluginService_ListApprovals_FullMethodName      = "/berth.plugin.v1.PluginService/ListApprovals"
-	PluginService_DecideApproval_FullMethodName     = "/berth.plugin.v1.PluginService/DecideApproval"
-	PluginService_ListInstallTools_FullMethodName   = "/berth.plugin.v1.PluginService/ListInstallTools"
-	PluginService_OpenPage_FullMethodName           = "/berth.plugin.v1.PluginService/OpenPage"
+	PluginService_ListPlugins_FullMethodName           = "/berth.plugin.v1.PluginService/ListPlugins"
+	PluginService_GetPlugin_FullMethodName             = "/berth.plugin.v1.PluginService/GetPlugin"
+	PluginService_ListInstalls_FullMethodName          = "/berth.plugin.v1.PluginService/ListInstalls"
+	PluginService_InstallPlugin_FullMethodName         = "/berth.plugin.v1.PluginService/InstallPlugin"
+	PluginService_UpdateInstall_FullMethodName         = "/berth.plugin.v1.PluginService/UpdateInstall"
+	PluginService_UninstallPlugin_FullMethodName       = "/berth.plugin.v1.PluginService/UninstallPlugin"
+	PluginService_SetCredential_FullMethodName         = "/berth.plugin.v1.PluginService/SetCredential"
+	PluginService_DeleteCredential_FullMethodName      = "/berth.plugin.v1.PluginService/DeleteCredential"
+	PluginService_StartAuthorization_FullMethodName    = "/berth.plugin.v1.PluginService/StartAuthorization"
+	PluginService_CompleteAuthorization_FullMethodName = "/berth.plugin.v1.PluginService/CompleteAuthorization"
+	PluginService_ListApprovals_FullMethodName         = "/berth.plugin.v1.PluginService/ListApprovals"
+	PluginService_DecideApproval_FullMethodName        = "/berth.plugin.v1.PluginService/DecideApproval"
+	PluginService_ListInstallTools_FullMethodName      = "/berth.plugin.v1.PluginService/ListInstallTools"
+	PluginService_OpenPage_FullMethodName              = "/berth.plugin.v1.PluginService/OpenPage"
 )
 
 // PluginServiceClient is the client API for PluginService service.
@@ -69,10 +70,16 @@ type PluginServiceClient interface {
 	// DeleteCredential removes a credential, or a sign-in's tokens.
 	DeleteCredential(ctx context.Context, in *DeleteCredentialRequest, opts ...grpc.CallOption) (*Install, error)
 	// StartAuthorization begins an OAuth 2.1 sign-in to a remote plugin's
-	// server. Open authorization_url in a browser; berth's callback stores
-	// the tokens and redirects to return_url with ?berth_auth=ok or an
-	// error.
+	// server. Open authorization_url in a browser; berth's callback redirects
+	// to return_url with ?berth_install and ?berth_auth, which is confirm,
+	// denied or expired. With confirm comes ?berth_ticket: finish the sign-in
+	// with CompleteAuthorization.
 	StartAuthorization(ctx context.Context, in *StartAuthorizationRequest, opts ...grpc.CallOption) (*StartAuthorizationResponse, error)
+	// CompleteAuthorization finishes a sign-in with the berth_ticket that came
+	// to return_url, and stores its tokens. Only the user who started the
+	// sign-in can: the app calls it as whoever is signed in where the browser
+	// came back.
+	CompleteAuthorization(ctx context.Context, in *CompleteAuthorizationRequest, opts ...grpc.CallOption) (*Install, error)
 	// ListApprovals lists the approvals that wait for the caller, newest
 	// first, or every state with all set.
 	ListApprovals(ctx context.Context, in *ListApprovalsRequest, opts ...grpc.CallOption) (*ListApprovalsResponse, error)
@@ -186,6 +193,16 @@ func (c *pluginServiceClient) StartAuthorization(ctx context.Context, in *StartA
 	return out, nil
 }
 
+func (c *pluginServiceClient) CompleteAuthorization(ctx context.Context, in *CompleteAuthorizationRequest, opts ...grpc.CallOption) (*Install, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(Install)
+	err := c.cc.Invoke(ctx, PluginService_CompleteAuthorization_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *pluginServiceClient) ListApprovals(ctx context.Context, in *ListApprovalsRequest, opts ...grpc.CallOption) (*ListApprovalsResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(ListApprovalsResponse)
@@ -260,10 +277,16 @@ type PluginServiceServer interface {
 	// DeleteCredential removes a credential, or a sign-in's tokens.
 	DeleteCredential(context.Context, *DeleteCredentialRequest) (*Install, error)
 	// StartAuthorization begins an OAuth 2.1 sign-in to a remote plugin's
-	// server. Open authorization_url in a browser; berth's callback stores
-	// the tokens and redirects to return_url with ?berth_auth=ok or an
-	// error.
+	// server. Open authorization_url in a browser; berth's callback redirects
+	// to return_url with ?berth_install and ?berth_auth, which is confirm,
+	// denied or expired. With confirm comes ?berth_ticket: finish the sign-in
+	// with CompleteAuthorization.
 	StartAuthorization(context.Context, *StartAuthorizationRequest) (*StartAuthorizationResponse, error)
+	// CompleteAuthorization finishes a sign-in with the berth_ticket that came
+	// to return_url, and stores its tokens. Only the user who started the
+	// sign-in can: the app calls it as whoever is signed in where the browser
+	// came back.
+	CompleteAuthorization(context.Context, *CompleteAuthorizationRequest) (*Install, error)
 	// ListApprovals lists the approvals that wait for the caller, newest
 	// first, or every state with all set.
 	ListApprovals(context.Context, *ListApprovalsRequest) (*ListApprovalsResponse, error)
@@ -313,6 +336,9 @@ func (UnimplementedPluginServiceServer) DeleteCredential(context.Context, *Delet
 }
 func (UnimplementedPluginServiceServer) StartAuthorization(context.Context, *StartAuthorizationRequest) (*StartAuthorizationResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method StartAuthorization not implemented")
+}
+func (UnimplementedPluginServiceServer) CompleteAuthorization(context.Context, *CompleteAuthorizationRequest) (*Install, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method CompleteAuthorization not implemented")
 }
 func (UnimplementedPluginServiceServer) ListApprovals(context.Context, *ListApprovalsRequest) (*ListApprovalsResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method ListApprovals not implemented")
@@ -509,6 +535,24 @@ func _PluginService_StartAuthorization_Handler(srv interface{}, ctx context.Cont
 	return interceptor(ctx, in, info, handler)
 }
 
+func _PluginService_CompleteAuthorization_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CompleteAuthorizationRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(PluginServiceServer).CompleteAuthorization(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: PluginService_CompleteAuthorization_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(PluginServiceServer).CompleteAuthorization(ctx, req.(*CompleteAuthorizationRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _PluginService_ListApprovals_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(ListApprovalsRequest)
 	if err := dec(in); err != nil {
@@ -623,6 +667,10 @@ var PluginService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "StartAuthorization",
 			Handler:    _PluginService_StartAuthorization_Handler,
+		},
+		{
+			MethodName: "CompleteAuthorization",
+			Handler:    _PluginService_CompleteAuthorization_Handler,
 		},
 		{
 			MethodName: "ListApprovals",

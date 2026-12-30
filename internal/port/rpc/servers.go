@@ -177,6 +177,21 @@ func (s *PluginServer) StartAuthorization(ctx context.Context, r *pluginv1.Start
 	return &pluginv1.StartAuthorizationResponse{AuthorizationUrl: u, ExpireTime: timestamppb.New(time.Now().Add(10 * time.Minute))}, nil
 }
 
+func (s *PluginServer) CompleteAuthorization(ctx context.Context, r *pluginv1.CompleteAuthorizationRequest) (*pluginv1.Install, error) {
+	c, err := s.Auth.Caller(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.Plugins.CompleteAuthorization(ctx, c, r.GetInstallId(), r.GetTicket()); err != nil {
+		return nil, err
+	}
+	i, err := s.Plugins.GetInstall(ctx, c, r.GetInstallId())
+	if err != nil {
+		return nil, err
+	}
+	return installOf(i), nil
+}
+
 func (s *PluginServer) ListApprovals(ctx context.Context, r *pluginv1.ListApprovalsRequest) (*pluginv1.ListApprovalsResponse, error) {
 	c, err := s.Auth.Caller(ctx)
 	if err != nil {

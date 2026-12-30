@@ -100,6 +100,7 @@ func TestCommandValidationRejectsBeforeStore(t *testing.T) {
 		{"SetCredential/too_large", func() error { return s.SetCredential(ctx, c, "i1", "api_key", strings.Repeat("x", (16<<10)+1)) }},
 		{"DeleteCredential", func() error { return s.DeleteCredential(ctx, c, "", "api_key") }},
 		{"StartAuthorization", func() error { _, err := s.StartAuthorization(ctx, c, "", ""); return err }},
+		{"CompleteAuthorization", func() error { return s.CompleteAuthorization(ctx, c, "i1", "") }},
 		{"Decide", func() error { _, err := s.Decide(ctx, c, "", true, ""); return err }},
 		{"DecideForApp", func() error { _, err := s.DecideForApp(ctx, "app", "", true, "", "admin"); return err }},
 		{"OpenPage", func() error { _, err := s.OpenPage(ctx, c, "i1", ""); return err }},

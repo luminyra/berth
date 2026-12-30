@@ -1,25 +1,26 @@
 package mcp
 
 import (
-	"html/template"
+	"io"
 	"net/http"
 
 	"github.com/luminyra/berth/internal/application/plugins"
 )
 
 // Callback is the redirect URI of remote plugins' OAuth sign-ins:
-// GET /oauth/callback?state=...&code=... It finishes the sign-in and sends
-// the browser back to the app's return URL, with berth_install and
-// berth_auth (ok, denied, expired or failed) added, or shows a short page
-// when the sign-in named none.
+// GET /oauth/callback?state=...&code=... It sends the browser back to the
+// app's return URL, with berth_install and berth_auth (confirm, denied or
+// expired) added. With confirm comes a berth_ticket, with which the app
+// finishes the sign-in as the user who is signed in to it. Without an app
+// to return to, it shows a short page.
 type Callback struct{ Plugins *plugins.Service }
 
-var done = template.Must(template.New("done").Parse(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">
-<title>{{.}}</title><body style="font:16px system-ui;margin:3em auto;max-width:28em;text-align:center"><p>{{.}}</p><p>You can close this window.</p>`))
+const failed = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>Sign-in</title><body style="font:16px system-ui;margin:3em auto;max-width:28em;text-align:center"><p>The sign-in did not complete.</p><p>You can close this window.</p>`
 
 func (c Callback) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	back, err := c.Plugins.CompleteAuthorization(r.Context(), q.Get("state"), q.Get("code"), q.Get("error"))
+	back, _ := c.Plugins.ReturnAuthorization(r.Context(), q.Get("state"), q.Get("code"), q.Get("error"))
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	if back != nil {
@@ -28,13 +29,8 @@ func (c Callback) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusFound)
 		return
 	}
-	msg := "Signed in."
-	status := http.StatusOK
-	if err != nil {
-		msg, status = "The sign-in did not complete.", http.StatusBadRequest
-	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'")
-	w.WriteHeader(status)
-	_ = done.Execute(w, msg)
+	w.WriteHeader(http.StatusBadRequest)
+	_, _ = io.WriteString(w, failed)
 }

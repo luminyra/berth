@@ -28,6 +28,7 @@ func RegisterPluginServiceTrans(gw *rest.Gateway, impl PluginServiceServer) erro
 			rest.Unary("PUT /v1/installs/{install_id}/credentials/{name}", client.SetCredential, rest.Body("*")),
 			rest.Unary("DELETE /v1/installs/{install_id}/credentials/{name}", client.DeleteCredential),
 			rest.Unary("POST /v1/installs/{install_id}:authorize", client.StartAuthorization, rest.Body("*")),
+			rest.Unary("POST /v1/installs/{install_id}:completeAuthorization", client.CompleteAuthorization, rest.Body("*")),
 			rest.Unary("GET /v1/approvals", client.ListApprovals),
 			rest.Unary("POST /v1/approvals/{approval_id}:decide", client.DecideApproval, rest.Body("*")),
 			rest.Unary("GET /v1/installs/{install_id}/tools", client.ListInstallTools),

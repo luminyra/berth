@@ -664,8 +664,8 @@ func (x *DeleteCredentialRequest) GetName() string {
 type StartAuthorizationRequest struct {
 	state     protoimpl.MessageState `protogen:"open.v1"`
 	InstallId string                 `protobuf:"bytes,1,opt,name=install_id,json=installId,proto3" json:"install_id,omitempty"`
-	// Where the browser goes after the sign-in. It must start with one of the
-	// app's return_urls.
+	// Where the browser goes after the sign-in. Required. It must start with
+	// one of the app's return_urls.
 	ReturnUrl     string `protobuf:"bytes,2,opt,name=return_url,json=returnUrl,proto3" json:"return_url,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -767,6 +767,59 @@ func (x *StartAuthorizationResponse) GetExpireTime() *timestamppb.Timestamp {
 	return nil
 }
 
+type CompleteAuthorizationRequest struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	InstallId string                 `protobuf:"bytes,1,opt,name=install_id,json=installId,proto3" json:"install_id,omitempty"`
+	// The berth_ticket that return_url was opened with.
+	Ticket        string `protobuf:"bytes,2,opt,name=ticket,proto3" json:"ticket,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CompleteAuthorizationRequest) Reset() {
+	*x = CompleteAuthorizationRequest{}
+	mi := &file_berth_plugin_v1_plugins_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CompleteAuthorizationRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CompleteAuthorizationRequest) ProtoMessage() {}
+
+func (x *CompleteAuthorizationRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_berth_plugin_v1_plugins_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CompleteAuthorizationRequest.ProtoReflect.Descriptor instead.
+func (*CompleteAuthorizationRequest) Descriptor() ([]byte, []int) {
+	return file_berth_plugin_v1_plugins_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *CompleteAuthorizationRequest) GetInstallId() string {
+	if x != nil {
+		return x.InstallId
+	}
+	return ""
+}
+
+func (x *CompleteAuthorizationRequest) GetTicket() string {
+	if x != nil {
+		return x.Ticket
+	}
+	return ""
+}
+
 type ListApprovalsRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Every state, not only pending ones, when state is unspecified.
@@ -783,7 +836,7 @@ type ListApprovalsRequest struct {
 
 func (x *ListApprovalsRequest) Reset() {
 	*x = ListApprovalsRequest{}
-	mi := &file_berth_plugin_v1_plugins_proto_msgTypes[13]
+	mi := &file_berth_plugin_v1_plugins_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -795,7 +848,7 @@ func (x *ListApprovalsRequest) String() string {
 func (*ListApprovalsRequest) ProtoMessage() {}
 
 func (x *ListApprovalsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_berth_plugin_v1_plugins_proto_msgTypes[13]
+	mi := &file_berth_plugin_v1_plugins_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -808,7 +861,7 @@ func (x *ListApprovalsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListApprovalsRequest.ProtoReflect.Descriptor instead.
 func (*ListApprovalsRequest) Descriptor() ([]byte, []int) {
-	return file_berth_plugin_v1_plugins_proto_rawDescGZIP(), []int{13}
+	return file_berth_plugin_v1_plugins_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *ListApprovalsRequest) GetAll() bool {
@@ -858,7 +911,7 @@ type ListApprovalsResponse struct {
 
 func (x *ListApprovalsResponse) Reset() {
 	*x = ListApprovalsResponse{}
-	mi := &file_berth_plugin_v1_plugins_proto_msgTypes[14]
+	mi := &file_berth_plugin_v1_plugins_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -870,7 +923,7 @@ func (x *ListApprovalsResponse) String() string {
 func (*ListApprovalsResponse) ProtoMessage() {}
 
 func (x *ListApprovalsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_berth_plugin_v1_plugins_proto_msgTypes[14]
+	mi := &file_berth_plugin_v1_plugins_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -883,7 +936,7 @@ func (x *ListApprovalsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListApprovalsResponse.ProtoReflect.Descriptor instead.
 func (*ListApprovalsResponse) Descriptor() ([]byte, []int) {
-	return file_berth_plugin_v1_plugins_proto_rawDescGZIP(), []int{14}
+	return file_berth_plugin_v1_plugins_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *ListApprovalsResponse) GetApprovals() []*Approval {
@@ -919,7 +972,7 @@ type DecideApprovalRequest struct {
 
 func (x *DecideApprovalRequest) Reset() {
 	*x = DecideApprovalRequest{}
-	mi := &file_berth_plugin_v1_plugins_proto_msgTypes[15]
+	mi := &file_berth_plugin_v1_plugins_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -931,7 +984,7 @@ func (x *DecideApprovalRequest) String() string {
 func (*DecideApprovalRequest) ProtoMessage() {}
 
 func (x *DecideApprovalRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_berth_plugin_v1_plugins_proto_msgTypes[15]
+	mi := &file_berth_plugin_v1_plugins_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -944,7 +997,7 @@ func (x *DecideApprovalRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DecideApprovalRequest.ProtoReflect.Descriptor instead.
 func (*DecideApprovalRequest) Descriptor() ([]byte, []int) {
-	return file_berth_plugin_v1_plugins_proto_rawDescGZIP(), []int{15}
+	return file_berth_plugin_v1_plugins_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *DecideApprovalRequest) GetApprovalId() string {
@@ -977,7 +1030,7 @@ type ListInstallToolsRequest struct {
 
 func (x *ListInstallToolsRequest) Reset() {
 	*x = ListInstallToolsRequest{}
-	mi := &file_berth_plugin_v1_plugins_proto_msgTypes[16]
+	mi := &file_berth_plugin_v1_plugins_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -989,7 +1042,7 @@ func (x *ListInstallToolsRequest) String() string {
 func (*ListInstallToolsRequest) ProtoMessage() {}
 
 func (x *ListInstallToolsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_berth_plugin_v1_plugins_proto_msgTypes[16]
+	mi := &file_berth_plugin_v1_plugins_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1002,7 +1055,7 @@ func (x *ListInstallToolsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListInstallToolsRequest.ProtoReflect.Descriptor instead.
 func (*ListInstallToolsRequest) Descriptor() ([]byte, []int) {
-	return file_berth_plugin_v1_plugins_proto_rawDescGZIP(), []int{16}
+	return file_berth_plugin_v1_plugins_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *ListInstallToolsRequest) GetInstallId() string {
@@ -1023,7 +1076,7 @@ type ListInstallToolsResponse struct {
 
 func (x *ListInstallToolsResponse) Reset() {
 	*x = ListInstallToolsResponse{}
-	mi := &file_berth_plugin_v1_plugins_proto_msgTypes[17]
+	mi := &file_berth_plugin_v1_plugins_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1035,7 +1088,7 @@ func (x *ListInstallToolsResponse) String() string {
 func (*ListInstallToolsResponse) ProtoMessage() {}
 
 func (x *ListInstallToolsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_berth_plugin_v1_plugins_proto_msgTypes[17]
+	mi := &file_berth_plugin_v1_plugins_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1048,7 +1101,7 @@ func (x *ListInstallToolsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListInstallToolsResponse.ProtoReflect.Descriptor instead.
 func (*ListInstallToolsResponse) Descriptor() ([]byte, []int) {
-	return file_berth_plugin_v1_plugins_proto_rawDescGZIP(), []int{17}
+	return file_berth_plugin_v1_plugins_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *ListInstallToolsResponse) GetTools() []*Tool {
@@ -1068,7 +1121,7 @@ type OpenPageRequest struct {
 
 func (x *OpenPageRequest) Reset() {
 	*x = OpenPageRequest{}
-	mi := &file_berth_plugin_v1_plugins_proto_msgTypes[18]
+	mi := &file_berth_plugin_v1_plugins_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1080,7 +1133,7 @@ func (x *OpenPageRequest) String() string {
 func (*OpenPageRequest) ProtoMessage() {}
 
 func (x *OpenPageRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_berth_plugin_v1_plugins_proto_msgTypes[18]
+	mi := &file_berth_plugin_v1_plugins_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1093,7 +1146,7 @@ func (x *OpenPageRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OpenPageRequest.ProtoReflect.Descriptor instead.
 func (*OpenPageRequest) Descriptor() ([]byte, []int) {
-	return file_berth_plugin_v1_plugins_proto_rawDescGZIP(), []int{18}
+	return file_berth_plugin_v1_plugins_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *OpenPageRequest) GetInstallId() string {
@@ -1129,7 +1182,7 @@ type OpenPageResponse struct {
 
 func (x *OpenPageResponse) Reset() {
 	*x = OpenPageResponse{}
-	mi := &file_berth_plugin_v1_plugins_proto_msgTypes[19]
+	mi := &file_berth_plugin_v1_plugins_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1141,7 +1194,7 @@ func (x *OpenPageResponse) String() string {
 func (*OpenPageResponse) ProtoMessage() {}
 
 func (x *OpenPageResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_berth_plugin_v1_plugins_proto_msgTypes[19]
+	mi := &file_berth_plugin_v1_plugins_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1154,7 +1207,7 @@ func (x *OpenPageResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OpenPageResponse.ProtoReflect.Descriptor instead.
 func (*OpenPageResponse) Descriptor() ([]byte, []int) {
-	return file_berth_plugin_v1_plugins_proto_rawDescGZIP(), []int{19}
+	return file_berth_plugin_v1_plugins_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *OpenPageResponse) GetUrl() string {
@@ -1209,7 +1262,7 @@ type CallToolRequest struct {
 
 func (x *CallToolRequest) Reset() {
 	*x = CallToolRequest{}
-	mi := &file_berth_plugin_v1_plugins_proto_msgTypes[20]
+	mi := &file_berth_plugin_v1_plugins_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1221,7 +1274,7 @@ func (x *CallToolRequest) String() string {
 func (*CallToolRequest) ProtoMessage() {}
 
 func (x *CallToolRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_berth_plugin_v1_plugins_proto_msgTypes[20]
+	mi := &file_berth_plugin_v1_plugins_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1234,7 +1287,7 @@ func (x *CallToolRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CallToolRequest.ProtoReflect.Descriptor instead.
 func (*CallToolRequest) Descriptor() ([]byte, []int) {
-	return file_berth_plugin_v1_plugins_proto_rawDescGZIP(), []int{20}
+	return file_berth_plugin_v1_plugins_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *CallToolRequest) GetTool() string {
@@ -1265,7 +1318,7 @@ type CallToolResponse struct {
 
 func (x *CallToolResponse) Reset() {
 	*x = CallToolResponse{}
-	mi := &file_berth_plugin_v1_plugins_proto_msgTypes[21]
+	mi := &file_berth_plugin_v1_plugins_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1277,7 +1330,7 @@ func (x *CallToolResponse) String() string {
 func (*CallToolResponse) ProtoMessage() {}
 
 func (x *CallToolResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_berth_plugin_v1_plugins_proto_msgTypes[21]
+	mi := &file_berth_plugin_v1_plugins_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1290,7 +1343,7 @@ func (x *CallToolResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CallToolResponse.ProtoReflect.Descriptor instead.
 func (*CallToolResponse) Descriptor() ([]byte, []int) {
-	return file_berth_plugin_v1_plugins_proto_rawDescGZIP(), []int{21}
+	return file_berth_plugin_v1_plugins_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *CallToolResponse) GetResultJson() string {
@@ -1329,7 +1382,7 @@ type GetOptionsRequest struct {
 
 func (x *GetOptionsRequest) Reset() {
 	*x = GetOptionsRequest{}
-	mi := &file_berth_plugin_v1_plugins_proto_msgTypes[22]
+	mi := &file_berth_plugin_v1_plugins_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1341,7 +1394,7 @@ func (x *GetOptionsRequest) String() string {
 func (*GetOptionsRequest) ProtoMessage() {}
 
 func (x *GetOptionsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_berth_plugin_v1_plugins_proto_msgTypes[22]
+	mi := &file_berth_plugin_v1_plugins_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1354,7 +1407,7 @@ func (x *GetOptionsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetOptionsRequest.ProtoReflect.Descriptor instead.
 func (*GetOptionsRequest) Descriptor() ([]byte, []int) {
-	return file_berth_plugin_v1_plugins_proto_rawDescGZIP(), []int{22}
+	return file_berth_plugin_v1_plugins_proto_rawDescGZIP(), []int{23}
 }
 
 type SetOptionsRequest struct {
@@ -1366,7 +1419,7 @@ type SetOptionsRequest struct {
 
 func (x *SetOptionsRequest) Reset() {
 	*x = SetOptionsRequest{}
-	mi := &file_berth_plugin_v1_plugins_proto_msgTypes[23]
+	mi := &file_berth_plugin_v1_plugins_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1378,7 +1431,7 @@ func (x *SetOptionsRequest) String() string {
 func (*SetOptionsRequest) ProtoMessage() {}
 
 func (x *SetOptionsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_berth_plugin_v1_plugins_proto_msgTypes[23]
+	mi := &file_berth_plugin_v1_plugins_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1391,7 +1444,7 @@ func (x *SetOptionsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetOptionsRequest.ProtoReflect.Descriptor instead.
 func (*SetOptionsRequest) Descriptor() ([]byte, []int) {
-	return file_berth_plugin_v1_plugins_proto_rawDescGZIP(), []int{23}
+	return file_berth_plugin_v1_plugins_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *SetOptionsRequest) GetValues() *structpb.Struct {
@@ -1468,7 +1521,11 @@ const file_berth_plugin_v1_plugins_proto_rawDesc = "" +
 	"\x1aStartAuthorizationResponse\x12+\n" +
 	"\x11authorization_url\x18\x01 \x01(\tR\x10authorizationUrl\x12;\n" +
 	"\vexpire_time\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"expireTime\"\xa9\x01\n" +
+	"expireTime\"U\n" +
+	"\x1cCompleteAuthorizationRequest\x12\x1d\n" +
+	"\n" +
+	"install_id\x18\x01 \x01(\tR\tinstallId\x12\x16\n" +
+	"\x06ticket\x18\x02 \x01(\tR\x06ticket\"\xa9\x01\n" +
 	"\x14ListApprovalsRequest\x12\x10\n" +
 	"\x03all\x18\x01 \x01(\bR\x03all\x12\x14\n" +
 	"\x05limit\x18\x02 \x01(\x05R\x05limit\x12\x16\n" +
@@ -1516,7 +1573,7 @@ const file_berth_plugin_v1_plugins_proto_rawDesc = "" +
 	"structured\"\x13\n" +
 	"\x11GetOptionsRequest\"D\n" +
 	"\x11SetOptionsRequest\x12/\n" +
-	"\x06values\x18\x01 \x01(\v2\x17.google.protobuf.StructR\x06values2\xcb\r\n" +
+	"\x06values\x18\x01 \x01(\v2\x17.google.protobuf.StructR\x06values2\xee\x0e\n" +
 	"\rPluginService\x12q\n" +
 	"\vListPlugins\x12#.berth.plugin.v1.ListPluginsRequest\x1a$.berth.plugin.v1.ListPluginsResponse\"\x17\x9a\xff\x1a\x00\x82\xd3\xe4\x93\x02\r\x12\v/v1/plugins\x12w\n" +
 	"\tGetPlugin\x12!.berth.plugin.v1.GetPluginRequest\x1a\".berth.plugin.v1.GetPluginResponse\"#\x9a\xff\x1a\x00\x82\xd3\xe4\x93\x02\x19\x12\x17/v1/plugins/{plugin_id}\x12u\n" +
@@ -1526,7 +1583,8 @@ const file_berth_plugin_v1_plugins_proto_rawDesc = "" +
 	"\x0fUninstallPlugin\x12'.berth.plugin.v1.UninstallPluginRequest\x1a\x16.google.protobuf.Empty\"%\x9a\xff\x1a\x00\x82\xd3\xe4\x93\x02\x1b*\x19/v1/installs/{install_id}\x12\x8d\x01\n" +
 	"\rSetCredential\x12%.berth.plugin.v1.SetCredentialRequest\x1a\x18.berth.plugin.v1.Install\";\x9a\xff\x1a\x00\x82\xd3\xe4\x93\x021:\x01*\x1a,/v1/installs/{install_id}/credentials/{name}\x12\x90\x01\n" +
 	"\x10DeleteCredential\x12(.berth.plugin.v1.DeleteCredentialRequest\x1a\x18.berth.plugin.v1.Install\"8\x9a\xff\x1a\x00\x82\xd3\xe4\x93\x02.*,/v1/installs/{install_id}/credentials/{name}\x12\xa1\x01\n" +
-	"\x12StartAuthorization\x12*.berth.plugin.v1.StartAuthorizationRequest\x1a+.berth.plugin.v1.StartAuthorizationResponse\"2\x9a\xff\x1a\x00\x82\xd3\xe4\x93\x02(:\x01*\"#/v1/installs/{install_id}:authorize\x12y\n" +
+	"\x12StartAuthorization\x12*.berth.plugin.v1.StartAuthorizationRequest\x1a+.berth.plugin.v1.StartAuthorizationResponse\"2\x9a\xff\x1a\x00\x82\xd3\xe4\x93\x02(:\x01*\"#/v1/installs/{install_id}:authorize\x12\xa0\x01\n" +
+	"\x15CompleteAuthorization\x12-.berth.plugin.v1.CompleteAuthorizationRequest\x1a\x18.berth.plugin.v1.Install\">\x9a\xff\x1a\x00\x82\xd3\xe4\x93\x024:\x01*\"//v1/installs/{install_id}:completeAuthorization\x12y\n" +
 	"\rListApprovals\x12%.berth.plugin.v1.ListApprovalsRequest\x1a&.berth.plugin.v1.ListApprovalsResponse\"\x19\x9a\xff\x1a\x00\x82\xd3\xe4\x93\x02\x0f\x12\r/v1/approvals\x12\x86\x01\n" +
 	"\x0eDecideApproval\x12&.berth.plugin.v1.DecideApprovalRequest\x1a\x19.berth.plugin.v1.Approval\"1\x9a\xff\x1a\x00\x82\xd3\xe4\x93\x02':\x01*\"\"/v1/approvals/{approval_id}:decide\x12\x94\x01\n" +
 	"\x10ListInstallTools\x12(.berth.plugin.v1.ListInstallToolsRequest\x1a).berth.plugin.v1.ListInstallToolsResponse\"+\x9a\xff\x1a\x00\x82\xd3\xe4\x93\x02!\x12\x1f/v1/installs/{install_id}/tools\x12\x8e\x01\n" +
@@ -1550,67 +1608,68 @@ func file_berth_plugin_v1_plugins_proto_rawDescGZIP() []byte {
 	return file_berth_plugin_v1_plugins_proto_rawDescData
 }
 
-var file_berth_plugin_v1_plugins_proto_msgTypes = make([]protoimpl.MessageInfo, 26)
+var file_berth_plugin_v1_plugins_proto_msgTypes = make([]protoimpl.MessageInfo, 27)
 var file_berth_plugin_v1_plugins_proto_goTypes = []any{
-	(*ListPluginsRequest)(nil),         // 0: berth.plugin.v1.ListPluginsRequest
-	(*ListPluginsResponse)(nil),        // 1: berth.plugin.v1.ListPluginsResponse
-	(*GetPluginRequest)(nil),           // 2: berth.plugin.v1.GetPluginRequest
-	(*GetPluginResponse)(nil),          // 3: berth.plugin.v1.GetPluginResponse
-	(*ListInstallsRequest)(nil),        // 4: berth.plugin.v1.ListInstallsRequest
-	(*ListInstallsResponse)(nil),       // 5: berth.plugin.v1.ListInstallsResponse
-	(*InstallPluginRequest)(nil),       // 6: berth.plugin.v1.InstallPluginRequest
-	(*UpdateInstallRequest)(nil),       // 7: berth.plugin.v1.UpdateInstallRequest
-	(*UninstallPluginRequest)(nil),     // 8: berth.plugin.v1.UninstallPluginRequest
-	(*SetCredentialRequest)(nil),       // 9: berth.plugin.v1.SetCredentialRequest
-	(*DeleteCredentialRequest)(nil),    // 10: berth.plugin.v1.DeleteCredentialRequest
-	(*StartAuthorizationRequest)(nil),  // 11: berth.plugin.v1.StartAuthorizationRequest
-	(*StartAuthorizationResponse)(nil), // 12: berth.plugin.v1.StartAuthorizationResponse
-	(*ListApprovalsRequest)(nil),       // 13: berth.plugin.v1.ListApprovalsRequest
-	(*ListApprovalsResponse)(nil),      // 14: berth.plugin.v1.ListApprovalsResponse
-	(*DecideApprovalRequest)(nil),      // 15: berth.plugin.v1.DecideApprovalRequest
-	(*ListInstallToolsRequest)(nil),    // 16: berth.plugin.v1.ListInstallToolsRequest
-	(*ListInstallToolsResponse)(nil),   // 17: berth.plugin.v1.ListInstallToolsResponse
-	(*OpenPageRequest)(nil),            // 18: berth.plugin.v1.OpenPageRequest
-	(*OpenPageResponse)(nil),           // 19: berth.plugin.v1.OpenPageResponse
-	(*CallToolRequest)(nil),            // 20: berth.plugin.v1.CallToolRequest
-	(*CallToolResponse)(nil),           // 21: berth.plugin.v1.CallToolResponse
-	(*GetOptionsRequest)(nil),          // 22: berth.plugin.v1.GetOptionsRequest
-	(*SetOptionsRequest)(nil),          // 23: berth.plugin.v1.SetOptionsRequest
-	nil,                                // 24: berth.plugin.v1.UpdateInstallRequest.ToolPermissionsEntry
-	nil,                                // 25: berth.plugin.v1.UpdateInstallRequest.AgentsEntry
-	(*Plugin)(nil),                     // 26: berth.plugin.v1.Plugin
-	(*Version)(nil),                    // 27: berth.plugin.v1.Version
-	(*Install)(nil),                    // 28: berth.plugin.v1.Install
-	(Scope)(0),                         // 29: berth.plugin.v1.Scope
-	(*structpb.Struct)(nil),            // 30: google.protobuf.Struct
-	(*timestamppb.Timestamp)(nil),      // 31: google.protobuf.Timestamp
-	(ApprovalState)(0),                 // 32: berth.plugin.v1.ApprovalState
-	(*Approval)(nil),                   // 33: berth.plugin.v1.Approval
-	(*Tool)(nil),                       // 34: berth.plugin.v1.Tool
-	(Permission)(0),                    // 35: berth.plugin.v1.Permission
-	(*emptypb.Empty)(nil),              // 36: google.protobuf.Empty
-	(*Options)(nil),                    // 37: berth.plugin.v1.Options
+	(*ListPluginsRequest)(nil),           // 0: berth.plugin.v1.ListPluginsRequest
+	(*ListPluginsResponse)(nil),          // 1: berth.plugin.v1.ListPluginsResponse
+	(*GetPluginRequest)(nil),             // 2: berth.plugin.v1.GetPluginRequest
+	(*GetPluginResponse)(nil),            // 3: berth.plugin.v1.GetPluginResponse
+	(*ListInstallsRequest)(nil),          // 4: berth.plugin.v1.ListInstallsRequest
+	(*ListInstallsResponse)(nil),         // 5: berth.plugin.v1.ListInstallsResponse
+	(*InstallPluginRequest)(nil),         // 6: berth.plugin.v1.InstallPluginRequest
+	(*UpdateInstallRequest)(nil),         // 7: berth.plugin.v1.UpdateInstallRequest
+	(*UninstallPluginRequest)(nil),       // 8: berth.plugin.v1.UninstallPluginRequest
+	(*SetCredentialRequest)(nil),         // 9: berth.plugin.v1.SetCredentialRequest
+	(*DeleteCredentialRequest)(nil),      // 10: berth.plugin.v1.DeleteCredentialRequest
+	(*StartAuthorizationRequest)(nil),    // 11: berth.plugin.v1.StartAuthorizationRequest
+	(*StartAuthorizationResponse)(nil),   // 12: berth.plugin.v1.StartAuthorizationResponse
+	(*CompleteAuthorizationRequest)(nil), // 13: berth.plugin.v1.CompleteAuthorizationRequest
+	(*ListApprovalsRequest)(nil),         // 14: berth.plugin.v1.ListApprovalsRequest
+	(*ListApprovalsResponse)(nil),        // 15: berth.plugin.v1.ListApprovalsResponse
+	(*DecideApprovalRequest)(nil),        // 16: berth.plugin.v1.DecideApprovalRequest
+	(*ListInstallToolsRequest)(nil),      // 17: berth.plugin.v1.ListInstallToolsRequest
+	(*ListInstallToolsResponse)(nil),     // 18: berth.plugin.v1.ListInstallToolsResponse
+	(*OpenPageRequest)(nil),              // 19: berth.plugin.v1.OpenPageRequest
+	(*OpenPageResponse)(nil),             // 20: berth.plugin.v1.OpenPageResponse
+	(*CallToolRequest)(nil),              // 21: berth.plugin.v1.CallToolRequest
+	(*CallToolResponse)(nil),             // 22: berth.plugin.v1.CallToolResponse
+	(*GetOptionsRequest)(nil),            // 23: berth.plugin.v1.GetOptionsRequest
+	(*SetOptionsRequest)(nil),            // 24: berth.plugin.v1.SetOptionsRequest
+	nil,                                  // 25: berth.plugin.v1.UpdateInstallRequest.ToolPermissionsEntry
+	nil,                                  // 26: berth.plugin.v1.UpdateInstallRequest.AgentsEntry
+	(*Plugin)(nil),                       // 27: berth.plugin.v1.Plugin
+	(*Version)(nil),                      // 28: berth.plugin.v1.Version
+	(*Install)(nil),                      // 29: berth.plugin.v1.Install
+	(Scope)(0),                           // 30: berth.plugin.v1.Scope
+	(*structpb.Struct)(nil),              // 31: google.protobuf.Struct
+	(*timestamppb.Timestamp)(nil),        // 32: google.protobuf.Timestamp
+	(ApprovalState)(0),                   // 33: berth.plugin.v1.ApprovalState
+	(*Approval)(nil),                     // 34: berth.plugin.v1.Approval
+	(*Tool)(nil),                         // 35: berth.plugin.v1.Tool
+	(Permission)(0),                      // 36: berth.plugin.v1.Permission
+	(*emptypb.Empty)(nil),                // 37: google.protobuf.Empty
+	(*Options)(nil),                      // 38: berth.plugin.v1.Options
 }
 var file_berth_plugin_v1_plugins_proto_depIdxs = []int32{
-	26, // 0: berth.plugin.v1.ListPluginsResponse.plugins:type_name -> berth.plugin.v1.Plugin
-	26, // 1: berth.plugin.v1.GetPluginResponse.plugin:type_name -> berth.plugin.v1.Plugin
-	27, // 2: berth.plugin.v1.GetPluginResponse.version:type_name -> berth.plugin.v1.Version
-	28, // 3: berth.plugin.v1.ListInstallsResponse.installs:type_name -> berth.plugin.v1.Install
-	29, // 4: berth.plugin.v1.InstallPluginRequest.scope:type_name -> berth.plugin.v1.Scope
-	30, // 5: berth.plugin.v1.InstallPluginRequest.options:type_name -> google.protobuf.Struct
-	30, // 6: berth.plugin.v1.UpdateInstallRequest.options:type_name -> google.protobuf.Struct
-	24, // 7: berth.plugin.v1.UpdateInstallRequest.tool_permissions:type_name -> berth.plugin.v1.UpdateInstallRequest.ToolPermissionsEntry
-	25, // 8: berth.plugin.v1.UpdateInstallRequest.agents:type_name -> berth.plugin.v1.UpdateInstallRequest.AgentsEntry
-	31, // 9: berth.plugin.v1.StartAuthorizationResponse.expire_time:type_name -> google.protobuf.Timestamp
-	32, // 10: berth.plugin.v1.ListApprovalsRequest.state:type_name -> berth.plugin.v1.ApprovalState
-	33, // 11: berth.plugin.v1.ListApprovalsResponse.approvals:type_name -> berth.plugin.v1.Approval
-	34, // 12: berth.plugin.v1.ListInstallToolsResponse.tools:type_name -> berth.plugin.v1.Tool
-	31, // 13: berth.plugin.v1.OpenPageResponse.expire_time:type_name -> google.protobuf.Timestamp
-	30, // 14: berth.plugin.v1.OpenPageResponse.options:type_name -> google.protobuf.Struct
-	30, // 15: berth.plugin.v1.CallToolRequest.arguments:type_name -> google.protobuf.Struct
-	30, // 16: berth.plugin.v1.CallToolResponse.structured:type_name -> google.protobuf.Struct
-	30, // 17: berth.plugin.v1.SetOptionsRequest.values:type_name -> google.protobuf.Struct
-	35, // 18: berth.plugin.v1.UpdateInstallRequest.ToolPermissionsEntry.value:type_name -> berth.plugin.v1.Permission
+	27, // 0: berth.plugin.v1.ListPluginsResponse.plugins:type_name -> berth.plugin.v1.Plugin
+	27, // 1: berth.plugin.v1.GetPluginResponse.plugin:type_name -> berth.plugin.v1.Plugin
+	28, // 2: berth.plugin.v1.GetPluginResponse.version:type_name -> berth.plugin.v1.Version
+	29, // 3: berth.plugin.v1.ListInstallsResponse.installs:type_name -> berth.plugin.v1.Install
+	30, // 4: berth.plugin.v1.InstallPluginRequest.scope:type_name -> berth.plugin.v1.Scope
+	31, // 5: berth.plugin.v1.InstallPluginRequest.options:type_name -> google.protobuf.Struct
+	31, // 6: berth.plugin.v1.UpdateInstallRequest.options:type_name -> google.protobuf.Struct
+	25, // 7: berth.plugin.v1.UpdateInstallRequest.tool_permissions:type_name -> berth.plugin.v1.UpdateInstallRequest.ToolPermissionsEntry
+	26, // 8: berth.plugin.v1.UpdateInstallRequest.agents:type_name -> berth.plugin.v1.UpdateInstallRequest.AgentsEntry
+	32, // 9: berth.plugin.v1.StartAuthorizationResponse.expire_time:type_name -> google.protobuf.Timestamp
+	33, // 10: berth.plugin.v1.ListApprovalsRequest.state:type_name -> berth.plugin.v1.ApprovalState
+	34, // 11: berth.plugin.v1.ListApprovalsResponse.approvals:type_name -> berth.plugin.v1.Approval
+	35, // 12: berth.plugin.v1.ListInstallToolsResponse.tools:type_name -> berth.plugin.v1.Tool
+	32, // 13: berth.plugin.v1.OpenPageResponse.expire_time:type_name -> google.protobuf.Timestamp
+	31, // 14: berth.plugin.v1.OpenPageResponse.options:type_name -> google.protobuf.Struct
+	31, // 15: berth.plugin.v1.CallToolRequest.arguments:type_name -> google.protobuf.Struct
+	31, // 16: berth.plugin.v1.CallToolResponse.structured:type_name -> google.protobuf.Struct
+	31, // 17: berth.plugin.v1.SetOptionsRequest.values:type_name -> google.protobuf.Struct
+	36, // 18: berth.plugin.v1.UpdateInstallRequest.ToolPermissionsEntry.value:type_name -> berth.plugin.v1.Permission
 	0,  // 19: berth.plugin.v1.PluginService.ListPlugins:input_type -> berth.plugin.v1.ListPluginsRequest
 	2,  // 20: berth.plugin.v1.PluginService.GetPlugin:input_type -> berth.plugin.v1.GetPluginRequest
 	4,  // 21: berth.plugin.v1.PluginService.ListInstalls:input_type -> berth.plugin.v1.ListInstallsRequest
@@ -1620,31 +1679,33 @@ var file_berth_plugin_v1_plugins_proto_depIdxs = []int32{
 	9,  // 25: berth.plugin.v1.PluginService.SetCredential:input_type -> berth.plugin.v1.SetCredentialRequest
 	10, // 26: berth.plugin.v1.PluginService.DeleteCredential:input_type -> berth.plugin.v1.DeleteCredentialRequest
 	11, // 27: berth.plugin.v1.PluginService.StartAuthorization:input_type -> berth.plugin.v1.StartAuthorizationRequest
-	13, // 28: berth.plugin.v1.PluginService.ListApprovals:input_type -> berth.plugin.v1.ListApprovalsRequest
-	15, // 29: berth.plugin.v1.PluginService.DecideApproval:input_type -> berth.plugin.v1.DecideApprovalRequest
-	16, // 30: berth.plugin.v1.PluginService.ListInstallTools:input_type -> berth.plugin.v1.ListInstallToolsRequest
-	18, // 31: berth.plugin.v1.PluginService.OpenPage:input_type -> berth.plugin.v1.OpenPageRequest
-	20, // 32: berth.plugin.v1.BridgeService.CallTool:input_type -> berth.plugin.v1.CallToolRequest
-	22, // 33: berth.plugin.v1.BridgeService.GetOptions:input_type -> berth.plugin.v1.GetOptionsRequest
-	23, // 34: berth.plugin.v1.BridgeService.SetOptions:input_type -> berth.plugin.v1.SetOptionsRequest
-	1,  // 35: berth.plugin.v1.PluginService.ListPlugins:output_type -> berth.plugin.v1.ListPluginsResponse
-	3,  // 36: berth.plugin.v1.PluginService.GetPlugin:output_type -> berth.plugin.v1.GetPluginResponse
-	5,  // 37: berth.plugin.v1.PluginService.ListInstalls:output_type -> berth.plugin.v1.ListInstallsResponse
-	28, // 38: berth.plugin.v1.PluginService.InstallPlugin:output_type -> berth.plugin.v1.Install
-	28, // 39: berth.plugin.v1.PluginService.UpdateInstall:output_type -> berth.plugin.v1.Install
-	36, // 40: berth.plugin.v1.PluginService.UninstallPlugin:output_type -> google.protobuf.Empty
-	28, // 41: berth.plugin.v1.PluginService.SetCredential:output_type -> berth.plugin.v1.Install
-	28, // 42: berth.plugin.v1.PluginService.DeleteCredential:output_type -> berth.plugin.v1.Install
-	12, // 43: berth.plugin.v1.PluginService.StartAuthorization:output_type -> berth.plugin.v1.StartAuthorizationResponse
-	14, // 44: berth.plugin.v1.PluginService.ListApprovals:output_type -> berth.plugin.v1.ListApprovalsResponse
-	33, // 45: berth.plugin.v1.PluginService.DecideApproval:output_type -> berth.plugin.v1.Approval
-	17, // 46: berth.plugin.v1.PluginService.ListInstallTools:output_type -> berth.plugin.v1.ListInstallToolsResponse
-	19, // 47: berth.plugin.v1.PluginService.OpenPage:output_type -> berth.plugin.v1.OpenPageResponse
-	21, // 48: berth.plugin.v1.BridgeService.CallTool:output_type -> berth.plugin.v1.CallToolResponse
-	37, // 49: berth.plugin.v1.BridgeService.GetOptions:output_type -> berth.plugin.v1.Options
-	37, // 50: berth.plugin.v1.BridgeService.SetOptions:output_type -> berth.plugin.v1.Options
-	35, // [35:51] is the sub-list for method output_type
-	19, // [19:35] is the sub-list for method input_type
+	13, // 28: berth.plugin.v1.PluginService.CompleteAuthorization:input_type -> berth.plugin.v1.CompleteAuthorizationRequest
+	14, // 29: berth.plugin.v1.PluginService.ListApprovals:input_type -> berth.plugin.v1.ListApprovalsRequest
+	16, // 30: berth.plugin.v1.PluginService.DecideApproval:input_type -> berth.plugin.v1.DecideApprovalRequest
+	17, // 31: berth.plugin.v1.PluginService.ListInstallTools:input_type -> berth.plugin.v1.ListInstallToolsRequest
+	19, // 32: berth.plugin.v1.PluginService.OpenPage:input_type -> berth.plugin.v1.OpenPageRequest
+	21, // 33: berth.plugin.v1.BridgeService.CallTool:input_type -> berth.plugin.v1.CallToolRequest
+	23, // 34: berth.plugin.v1.BridgeService.GetOptions:input_type -> berth.plugin.v1.GetOptionsRequest
+	24, // 35: berth.plugin.v1.BridgeService.SetOptions:input_type -> berth.plugin.v1.SetOptionsRequest
+	1,  // 36: berth.plugin.v1.PluginService.ListPlugins:output_type -> berth.plugin.v1.ListPluginsResponse
+	3,  // 37: berth.plugin.v1.PluginService.GetPlugin:output_type -> berth.plugin.v1.GetPluginResponse
+	5,  // 38: berth.plugin.v1.PluginService.ListInstalls:output_type -> berth.plugin.v1.ListInstallsResponse
+	29, // 39: berth.plugin.v1.PluginService.InstallPlugin:output_type -> berth.plugin.v1.Install
+	29, // 40: berth.plugin.v1.PluginService.UpdateInstall:output_type -> berth.plugin.v1.Install
+	37, // 41: berth.plugin.v1.PluginService.UninstallPlugin:output_type -> google.protobuf.Empty
+	29, // 42: berth.plugin.v1.PluginService.SetCredential:output_type -> berth.plugin.v1.Install
+	29, // 43: berth.plugin.v1.PluginService.DeleteCredential:output_type -> berth.plugin.v1.Install
+	12, // 44: berth.plugin.v1.PluginService.StartAuthorization:output_type -> berth.plugin.v1.StartAuthorizationResponse
+	29, // 45: berth.plugin.v1.PluginService.CompleteAuthorization:output_type -> berth.plugin.v1.Install
+	15, // 46: berth.plugin.v1.PluginService.ListApprovals:output_type -> berth.plugin.v1.ListApprovalsResponse
+	34, // 47: berth.plugin.v1.PluginService.DecideApproval:output_type -> berth.plugin.v1.Approval
+	18, // 48: berth.plugin.v1.PluginService.ListInstallTools:output_type -> berth.plugin.v1.ListInstallToolsResponse
+	20, // 49: berth.plugin.v1.PluginService.OpenPage:output_type -> berth.plugin.v1.OpenPageResponse
+	22, // 50: berth.plugin.v1.BridgeService.CallTool:output_type -> berth.plugin.v1.CallToolResponse
+	38, // 51: berth.plugin.v1.BridgeService.GetOptions:output_type -> berth.plugin.v1.Options
+	38, // 52: berth.plugin.v1.BridgeService.SetOptions:output_type -> berth.plugin.v1.Options
+	36, // [36:53] is the sub-list for method output_type
+	19, // [19:36] is the sub-list for method input_type
 	19, // [19:19] is the sub-list for extension type_name
 	19, // [19:19] is the sub-list for extension extendee
 	0,  // [0:19] is the sub-list for field type_name
@@ -1663,7 +1724,7 @@ func file_berth_plugin_v1_plugins_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_berth_plugin_v1_plugins_proto_rawDesc), len(file_berth_plugin_v1_plugins_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   26,
+			NumMessages:   27,
 			NumExtensions: 0,
 			NumServices:   2,
 		},

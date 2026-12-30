@@ -82,12 +82,25 @@ service PluginService {
   }
 
   // StartAuthorization begins an OAuth 2.1 sign-in to a remote plugin's
-  // server. Open authorization_url in a browser; berth's callback stores
-  // the tokens and redirects to return_url with ?berth_auth=ok or an
-  // error.
+  // server. Open authorization_url in a browser; berth's callback redirects
+  // to return_url with ?berth_install and ?berth_auth, which is confirm,
+  // denied or expired. With confirm comes ?berth_ticket: finish the sign-in
+  // with CompleteAuthorization.
   rpc StartAuthorization(StartAuthorizationRequest) returns (StartAuthorizationResponse) {
     option (google.api.http) = {
       post: "/v1/installs/{install_id}:authorize"
+      body: "*"
+    };
+    option (trans.v1.access) = {};
+  }
+
+  // CompleteAuthorization finishes a sign-in with the berth_ticket that came
+  // to return_url, and stores its tokens. Only the user who started the
+  // sign-in can: the app calls it as whoever is signed in where the browser
+  // came back.
+  rpc CompleteAuthorization(CompleteAuthorizationRequest) returns (Install) {
+    option (google.api.http) = {
+      post: "/v1/installs/{install_id}:completeAuthorization"
       body: "*"
     };
     option (trans.v1.access) = {};
@@ -206,14 +219,20 @@ message DeleteCredentialRequest {
 
 message StartAuthorizationRequest {
   string install_id = 1;
-  // Where the browser goes after the sign-in. It must start with one of the
-  // app's return_urls.
+  // Where the browser goes after the sign-in. Required. It must start with
+  // one of the app's return_urls.
   string return_url = 2;
 }
 
 message StartAuthorizationResponse {
   string authorization_url = 1;
   google.protobuf.Timestamp expire_time = 2;
+}
+
+message CompleteAuthorizationRequest {
+  string install_id = 1;
+  // The berth_ticket that return_url was opened with.
+  string ticket = 2;
 }
 
 message ListApprovalsRequest {

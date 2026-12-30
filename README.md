@@ -294,10 +294,21 @@ Three services, over gRPC and HTTP/JSON ([api/proto](api/proto)). HTTP errors ar
 | ListInstalls, InstallPlugin | `GET /v1/installs`, `POST /v1/installs` |
 | UpdateInstall, UninstallPlugin | `PATCH /v1/installs/{install_id}` (with `revision`), `DELETE /v1/installs/{install_id}` |
 | SetCredential, DeleteCredential | `PUT`, `DELETE /v1/installs/{install_id}/credentials/{name}` |
-| StartAuthorization | `POST /v1/installs/{install_id}:authorize` with `return_url`, which must have the scheme and host of one of the app's `return_urls`, no user info, and a path under its path (at a `/` boundary); the browser comes back with `berth_install` and `berth_auth=ok\|denied\|expired\|failed` |
+| StartAuthorization | `POST /v1/installs/{install_id}:authorize` with `return_url`, which is required and must have the scheme and host of one of the app's `return_urls`, no user info, and a path under its path (at a `/` boundary); the browser comes back with `berth_install`, `berth_auth=confirm\|denied\|expired` and, with `confirm`, `berth_ticket` |
+| CompleteAuthorization | `POST /v1/installs/{install_id}:completeAuthorization` with that `berth_ticket` as `ticket`, as the user who started the sign-in; see [Finishing a sign-in](#finishing-a-sign-in) |
 | ListInstallTools | `GET /v1/installs/{install_id}/tools`, with each tool's effective permission |
 | ListApprovals, DecideApproval | `GET /v1/approvals`, `POST /v1/approvals/{approval_id}:decide` |
 | OpenPage | `POST /v1/installs/{install_id}/pages/{page_id}:open` |
+
+### Finishing a sign-in
+
+The authorization URL may be opened by anyone, so berth's callback stores no tokens. It sends the browser back to the app with a `berth_ticket`, and the app finishes the sign-in with the access token of whoever is signed in there. berth accepts the ticket only from the user who started the sign-in, once, and within ten minutes of its start. Other callers get `BERTH_AUTHORIZATION`, and nothing is connected.
+
+1. Call `:authorize` with a `return_url` of the app and open `authorizationUrl`.
+2. On return with `berth_auth=confirm`, read `berth_install` and `berth_ticket` and remove them from the address.
+3. Call `:completeAuthorization` at once, since the authorization server's code behind the ticket expires soon. The answer is the install, now signed in.
+
+An app needs at least one entry in `return_urls` for its users to sign in to plugins.
 
 Approval lists accept an exact `callerId` and an approval `state`. Personal requests default to pending unless `all=true` or `state` is set. App-wide requests default to every state. Each page holds up to 200 records (100 by default), newest first. Pass `nextCursor` back as `cursor` with the same filters and identity to continue. An empty or absent `nextCursor` ends the list when `paginationSupported` is true. Older servers omit this flag and may ignore the new filters.
 

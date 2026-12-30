@@ -66,6 +66,10 @@ type signInStore struct {
 	state AuthState
 }
 
+func (s signInStore) AuthState(context.Context, string) (AuthState, error) {
+	return s.state, nil
+}
+
 func (s signInStore) TakeAuthState(context.Context, string) (AuthState, error) {
 	return s.state, nil
 }
@@ -74,12 +78,14 @@ func (s signInStore) TakeAuthState(context.Context, string) (AuthState, error) {
 func TestCallbackUsesCurrentReturnURLs(t *testing.T) {
 	state := AuthState{App: "app", ReturnURL: "https://old.test/back", ExpiresAt: time.Now().Add(time.Minute)}
 	s := Service{o: Options{
-		Store: signInStore{state: state}, Now: time.Now,
+		Store: signInStore{state: state}, Sealer: noopSealer{}, Now: time.Now,
 		Apps: map[string]AppPolicy{"app": {ReturnURLs: []string{"https://new.test/"}}},
 	}}
-	back, err := s.CompleteAuthorization(t.Context(), "state", "", "access_denied")
-	if err == nil || back != nil {
-		t.Fatalf("denied sign-in: redirect %v, error %v", back, err)
+	for _, r := range []ReturnAuthorizationRequest{{Failure: "access_denied"}, {Code: "code"}} {
+		back, err := s.ReturnAuthorization(t.Context(), "state", r.Code, r.Failure)
+		if err == nil || back != nil {
+			t.Errorf("%+v: redirect %v, error %v", r, back, err)
+		}
 	}
 }
 

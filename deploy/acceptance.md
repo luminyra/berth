@@ -109,8 +109,10 @@ is checked in either case.
 5. As its owner, call `POST /v1/installs/{id}:authorize` with an allowed
    `returnUrl`. Open the returned `authorizationUrl` directly in a browser,
    verify the provider, client and scopes, then consent with the test
-   account. Check `berth_auth=ok` on return. Do not copy URLs containing
-   codes or state into tickets or logs.
+   account. Check `berth_auth=confirm` on return, then call
+   `POST /v1/installs/{id}:completeAuthorization` with the `berth_ticket`
+   as `ticket`. Do not copy URLs containing codes, state or that value into
+   issue trackers or logs.
 6. Call a read-only tool, then repeat within one minute of token expiry
    to exercise renewal. Check the result and record only the provider,
    date, operation and status. Remove the test sign-in and revoke test

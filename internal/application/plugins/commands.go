@@ -45,7 +45,8 @@ type commands struct {
 	setCredential         writ.Command[SetCredentialRequest, string]
 	deleteCredential      writ.Command[DeleteCredentialRequest, string]
 	startAuthorization    writ.Command[StartAuthorizationRequest, string]
-	completeAuthorization writ.Command[CompleteAuthorizationRequest, *url.URL]
+	returnAuthorization   writ.Command[ReturnAuthorizationRequest, *url.URL]
+	completeAuthorization writ.Command[CompleteAuthorizationRequest, struct{}]
 	finishAuthorization   writ.Command[finishAuthorizationCmd, struct{}]
 	renewToken            writ.Command[renewTokenCmd, string]
 
@@ -125,7 +126,8 @@ func (s *Service) commands() *commands {
 					s.tools.forget(pluginID)
 				}))...),
 			startAuthorization:    writ.NewCommand("plugins.StartAuthorization", writ.Func[StartAuthorizationRequest, string](s.handleStartAuthorization), plain...),
-			completeAuthorization: writ.NewCommand("plugins.CompleteAuthorization", writ.Func[CompleteAuthorizationRequest, *url.URL](s.handleCompleteAuthorization), plain...),
+			returnAuthorization:   writ.NewCommand("plugins.ReturnAuthorization", writ.Func[ReturnAuthorizationRequest, *url.URL](s.handleReturnAuthorization), plain...),
+			completeAuthorization: writ.NewCommand("plugins.CompleteAuthorization", writ.Func[CompleteAuthorizationRequest, struct{}](s.handleCompleteAuthorization), plain...),
 			finishAuthorization: writ.NewCommand("plugins.FinishAuthorization", writ.Func[finishAuthorizationCmd, struct{}](s.handleFinishAuthorization),
 				txWith(writ.OnSuccess(func(_ context.Context, r finishAuthorizationCmd, _ struct{}) {
 					s.tools.forgetInstall(r.state.InstallID)

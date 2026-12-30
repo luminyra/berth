@@ -62,6 +62,8 @@ type Store interface {
 	DeleteCredential(ctx context.Context, installID, name string) error
 
 	SaveAuthState(ctx context.Context, s AuthState) error
+	// AuthState reads a sign-in that nobody has claimed.
+	AuthState(ctx context.Context, state string) (AuthState, error)
 	// TakeAuthState claims a sign-in once, before contacting the provider.
 	TakeAuthState(ctx context.Context, state string) (AuthState, error)
 	// FinishAuthState locks the original installation and consumes the claim

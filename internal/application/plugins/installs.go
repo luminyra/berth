@@ -122,11 +122,29 @@ func (r StartAuthorizationRequest) Validate() error {
 	return veto.Field("install_id", r.InstallID, veto.Required)
 }
 
-// CompleteAuthorizationRequest finishes an OAuth callback.
-type CompleteAuthorizationRequest struct {
+// ReturnAuthorizationRequest is what the authorization server sent the
+// browser back to berth with.
+type ReturnAuthorizationRequest struct {
 	State   string
 	Code    string
 	Failure string
+}
+
+// CompleteAuthorizationRequest finishes an OAuth sign-in as the user who
+// started it.
+type CompleteAuthorizationRequest struct {
+	Caller    Caller
+	InstallID string
+	// Ticket is what the browser brought back to the app.
+	Ticket string
+}
+
+// Validate checks the request.
+func (r CompleteAuthorizationRequest) Validate() error {
+	return veto.All(
+		veto.Field("install_id", r.InstallID, veto.Required),
+		veto.Field("ticket", r.Ticket, veto.Required),
+	)
 }
 
 type finishAuthorizationCmd struct {
@@ -366,7 +384,8 @@ type pendingLogin struct {
 
 // StartAuthorization begins the OAuth sign-in of a remote plugin's install
 // and returns the URL to open. The sign-in returns to returnURL, which
-// must start with one of the app's return URLs.
+// must start with one of the app's return URLs, and the app there finishes
+// it with CompleteAuthorization.
 func (s *Service) StartAuthorization(ctx context.Context, c Caller, installID, returnURL string) (string, error) {
 	return s.commands().startAuthorization.Handle(ctx, StartAuthorizationRequest{
 		Caller: c, InstallID: installID, ReturnURL: returnURL,
@@ -386,7 +405,10 @@ func (s *Service) handleStartAuthorization(ctx context.Context, r StartAuthoriza
 	if err != nil {
 		return "", err
 	}
-	if r.ReturnURL != "" && !policy.allowsReturn(r.ReturnURL) {
+	if r.ReturnURL == "" {
+		return "", plugin.Invalid("return_url", "is required: the app it names finishes the sign-in")
+	}
+	if !policy.allowsReturn(r.ReturnURL) {
 		return "", plugin.Invalid("return_url", "is not one of the app's return URLs")
 	}
 	sv, err := s.permitted(ctx, in, in.Version)
@@ -448,20 +470,22 @@ func returnURLAllowed(raw, prefix string) bool {
 	return p.RawQuery == "" || strings.HasPrefix(u.RawQuery, p.RawQuery)
 }
 
-// CompleteAuthorization finishes a sign-in from the authorization server's
-// callback and returns where to send the browser.
-func (s *Service) CompleteAuthorization(ctx context.Context, state, code, failure string) (*url.URL, error) {
-	return s.commands().completeAuthorization.Handle(ctx, CompleteAuthorizationRequest{
+// ReturnAuthorization takes the authorization server's callback and returns
+// where to send the browser: back to the app, with a ticket. It stores no
+// token yet. Whoever opened the authorization URL need not be the user who
+// started the sign-in, and only the app knows who is signed in there.
+func (s *Service) ReturnAuthorization(ctx context.Context, state, code, failure string) (*url.URL, error) {
+	return s.commands().returnAuthorization.Handle(ctx, ReturnAuthorizationRequest{
 		State: state, Code: code, Failure: failure,
 	})
 }
 
-func (s *Service) handleCompleteAuthorization(ctx context.Context, r CompleteAuthorizationRequest) (*url.URL, error) {
-	st, err := s.o.Store.TakeAuthState(ctx, r.State)
+func (s *Service) handleReturnAuthorization(ctx context.Context, r ReturnAuthorizationRequest) (*url.URL, error) {
+	st, err := s.o.Store.AuthState(ctx, r.State)
 	if err != nil {
 		return nil, errs.Wrap(plugin.ErrAuthorization, "unknown sign-in state")
 	}
-	back := func(outcome string) *url.URL {
+	back := func(outcome, ticket string) *url.URL {
 		// The app's allowed destinations may have changed since sign-in began.
 		if st.ReturnURL == "" || !s.o.Apps[st.App].allowsReturn(st.ReturnURL) {
 			return nil
@@ -473,22 +497,73 @@ func (s *Service) handleCompleteAuthorization(ctx context.Context, r CompleteAut
 		q := u.Query()
 		q.Set("berth_install", st.InstallID)
 		q.Set("berth_auth", outcome)
+		if ticket != "" {
+			q.Set("berth_ticket", ticket)
+		}
 		u.RawQuery = q.Encode()
 		return u
 	}
 	if !s.now().Before(st.ExpiresAt) {
-		return back("expired"), errs.Wrap(plugin.ErrAuthorization, "the sign-in expired")
+		return back("expired", ""), errs.Wrap(plugin.ErrAuthorization, "the sign-in expired")
 	}
 	if r.Failure != "" || r.Code == "" {
-		return back("denied"), errs.Wrap(plugin.ErrAuthorization, "the authorization server refused: "+r.Failure)
+		// A refused sign-in is over.
+		if _, err := s.o.Store.TakeAuthState(ctx, r.State); err != nil {
+			return nil, errs.Wrap(plugin.ErrAuthorization, "unknown sign-in state")
+		}
+		return back("denied", ""), errs.Wrap(plugin.ErrAuthorization, "the authorization server refused: "+r.Failure)
+	}
+	u := back("confirm", r.State+"."+s.o.Sealer.Seal(r.Code, codeAD(r.State)))
+	if u == nil {
+		return nil, errs.Wrap(plugin.ErrAuthorization, "the sign-in has no app to return to")
+	}
+	return u, nil
+}
+
+func codeAD(state string) string { return "oauth-code:" + state }
+
+// CompleteAuthorization finishes the sign-in whose ticket the browser
+// brought back. c must be the user who started it: a ticket that came of
+// someone else's consent is worth nothing in their own session.
+func (s *Service) CompleteAuthorization(ctx context.Context, c Caller, installID, ticket string) error {
+	_, err := s.commands().completeAuthorization.Handle(ctx, CompleteAuthorizationRequest{
+		Caller: c, InstallID: installID, Ticket: ticket,
+	})
+	return err
+}
+
+func (s *Service) handleCompleteAuthorization(ctx context.Context, r CompleteAuthorizationRequest) (struct{}, error) {
+	c := r.Caller
+	state, sealed, _ := strings.Cut(r.Ticket, ".")
+	st, err := s.o.Store.AuthState(ctx, state)
+	if err != nil {
+		return struct{}{}, errs.Wrap(plugin.ErrAuthorization, "unknown sign-in state")
+	}
+	if c.User == "" || c.Agent != "" || c.User != st.User || c.App != st.App || r.InstallID != st.InstallID {
+		return struct{}{}, errs.Wrap(plugin.ErrAuthorization, "the sign-in was started by someone else",
+			errs.Public.Attr("You did not start this sign-in, so nothing was connected."))
+	}
+	in, err := s.changeable(ctx, c, st.InstallID)
+	if err != nil {
+		return struct{}{}, err
+	}
+	code, err := s.o.Sealer.Open(sealed, codeAD(state))
+	if err != nil || code == "" {
+		return struct{}{}, errs.Wrap(plugin.ErrAuthorization, "the ticket does not open")
+	}
+	// Claim the sign-in, which only one request may finish.
+	if st, err = s.o.Store.TakeAuthState(ctx, state); err != nil {
+		return struct{}{}, errs.Wrap(plugin.ErrAuthorization, "unknown sign-in state")
+	}
+	if !s.now().Before(st.ExpiresAt) {
+		return struct{}{}, errs.Wrap(plugin.ErrAuthorization, "the sign-in expired")
 	}
 	var login pendingLogin
-	if err := s.openOAuth(st.Flow, "oauth-flow:"+r.State, &login); err != nil || login.Flow == nil || s.o.OAuth == nil {
-		return back("failed"), plugin.ErrAuthorization
+	if err := s.openOAuth(st.Flow, "oauth-flow:"+state, &login); err != nil || login.Flow == nil || s.o.OAuth == nil {
+		return struct{}{}, plugin.ErrAuthorization
 	}
-	in, err := s.o.Store.Install(ctx, st.InstallID)
-	if err != nil || in.App != st.App || in.PluginID != login.Plugin || in.Version != login.Version || in.Root.Version() != login.Revision {
-		return back("expired"), plugin.ErrAuthorization
+	if in.PluginID != login.Plugin || in.Version != login.Version || in.Root.Version() != login.Revision {
+		return struct{}{}, plugin.ErrAuthorization
 	}
 	check := func(ctx context.Context) (OAuthTarget, error) {
 		sv, err := s.permitted(ctx, in, in.Version)
@@ -502,19 +577,19 @@ func (s *Service) handleCompleteAuthorization(ctx context.Context, r CompleteAut
 		return OAuthTarget{App: st.App, Plugin: in.PluginID, Server: m.Server}, nil
 	}
 	if _, err := check(ctx); err != nil {
-		return back("failed"), err
+		return struct{}{}, err
 	}
-	tok, err := s.o.OAuth.Exchange(ctx, login.Flow, r.Code)
+	tok, err := s.o.OAuth.Exchange(ctx, login.Flow, code)
 	if err != nil {
-		return back("failed"), errs.Wrap(plugin.ErrAuthorization, err.Error())
+		return struct{}{}, errs.Wrap(plugin.ErrAuthorization, err.Error())
 	}
 	// Do not hold a database connection while the provider is responding.
 	if _, err := s.commands().finishAuthorization.Handle(ctx, finishAuthorizationCmd{
 		state: st, login: login, token: tok, check: check,
 	}); err != nil {
-		return back("failed"), err
+		return struct{}{}, err
 	}
-	return back("ok"), nil
+	return struct{}{}, nil
 }
 
 func (s *Service) handleFinishAuthorization(ctx context.Context, r finishAuthorizationCmd) (struct{}, error) {
