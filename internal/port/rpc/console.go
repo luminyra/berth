@@ -48,7 +48,8 @@ func (a Auth) consoleUser(ctx context.Context) (consoleUser, error) {
 
 // Console delegates only interactive operations. The gateway still decodes
 // the original protobuf requests and runs the same RPC scope checks.
-// Neither API keys nor a client-supplied header can create this context.
+// Neither API keys nor a client-supplied header, a gateway's signed one
+// included, can create this context.
 func (a Auth) Console(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		route, ok := strings.CutPrefix(r.URL.Path, "/v1/console/")
@@ -57,7 +58,7 @@ func (a Auth) Console(next http.Handler) http.Handler {
 			return
 		}
 		w.Header().Set("Cache-Control", "no-store")
-		ctx, err := a.Verifier.AuthenticateRequest(r)
+		ctx, err := a.ConsoleVerifier.AuthenticateRequest(r)
 		if err != nil {
 			trans.WriteError(w, r, ErrorDomain.Error(trans.Unauthenticated, "BERTH_INVALID_SESSION", "Invalid Ward session."))
 			return

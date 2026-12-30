@@ -6,6 +6,10 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Security
+
+- The console API under `/v1/console/` takes a Ward access token alone. It no longer accepts the signed `Identity-*` headers of a gateway, which every service that holds the gateway secret can make. A gateway in front must pass `Authorization` on. The API for users and `/mcp` accept both as before.
+
 ## [0.7.0] - 2026-12-31
 
 Released as `v0.7.0`.

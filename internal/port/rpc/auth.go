@@ -76,6 +76,9 @@ type Auth struct {
 	// Verifier checks ward's access tokens and, with gateway secrets, the
 	// identity headers quay signs.
 	Verifier *ward.Verifier
+	// ConsoleVerifier checks the callers of the console by their access
+	// tokens alone: it has no gateway secrets, which other services share.
+	ConsoleVerifier *ward.Verifier
 	// Keys verifies admin and operator keys; nil accepts none.
 	Keys *seal.APIKeyVerifier
 	// Bridge verifies plugin pages' bridge tokens; nil accepts none.

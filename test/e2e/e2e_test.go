@@ -207,6 +207,7 @@ admin_keys = [%[3]s]
 [auth]
 issuer = %[4]q
 jwks_url = "%[5]s/.well-known/jwks.json"
+gateway_secrets = [%[17]q]
 
 [database]
 url = %[6]q
@@ -244,7 +245,7 @@ allow = ["127.0.0.0/8"]
 [log]
 level = "debug"
 `, keys["operator"][1], appID, keys["admin"][1], issuer, w.url, casktest.URL(t, "BERTH_TEST_DATABASE_URL"), httpAddr, pagesAddr,
-		"1:"+safe.GenerateKey(), base64.StdEncoding.EncodeToString(bridge), filepath.Join(dir, "blobs"), bun, filepath.Join(dir, "cells"), controller, additional, runtime)
+		"1:"+safe.GenerateKey(), base64.StdEncoding.EncodeToString(bridge), filepath.Join(dir, "blobs"), bun, filepath.Join(dir, "cells"), controller, additional, runtime, gatewaySecret)
 	e := &env{t: t, ward: w, operator: keys["operator"][0], admin: keys["admin"][0], log: &logBuffer{}, config: config}
 	return runConfigured(t, e)
 }

@@ -316,7 +316,7 @@ console_admin_role = "berth_admin"
 console_operator_role = "berth_operator"
 ```
 
-Grant these as Ward **app roles**. An admin manages policies, approvals and audit for that app. An operator manages the global marketplace, including trusted sources and package review. Enable the latter only for an audience whose role assignments you trust across the platform. Organization roles and machine credentials cannot grant console access.
+Grant these as Ward **app roles**. An admin manages policies, approvals and audit for that app. An operator manages the global marketplace, including trusted sources and package review. Enable the latter only for an audience whose role assignments you trust across the platform. Organization roles and machine credentials cannot grant console access. The console reads the roles from the Ward access token alone and ignores the signed `Identity-*` headers of a gateway, so a gateway in front of `/v1/console/` must pass `Authorization` on.
 
 `GET /v1/console/me` reports the verified user, app, organization and capabilities. Interactive management requests use the corresponding AdminService paths under `/v1/console/`, excluding event publication. The server records the signed-in user's ID on app approval decisions. Keep service keys on the backend. OAuth return URLs must allow the Deck origin and path used for sign-in.
 
