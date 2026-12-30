@@ -17,7 +17,7 @@ import (
 	"github.com/luminyra/seal"
 	"github.com/luminyra/trans"
 	"github.com/luminyra/trans/rpc/mw"
-	ward "github.com/luminyra/ward/sdk"
+	ward "github.com/luminyra/ward/sdk/go"
 )
 
 // ErrorDomain qualifies berth's error reasons.

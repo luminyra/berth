@@ -11,7 +11,7 @@ import (
 
 	"github.com/luminyra/seal"
 	"github.com/luminyra/trans"
-	ward "github.com/luminyra/ward/sdk"
+	ward "github.com/luminyra/ward/sdk/go"
 )
 
 // ConsoleRoles is configured separately for each trusted Ward audience.

@@ -6,4 +6,4 @@ The webhooks [berth](https://github.com/luminyra/berth) sends: notices to an app
 typ, data, err := event.Decode(body)   // event.Install or event.Approval, by type
 ```
 
-Verify the Standard Webhooks signature first, with `github.com/luminyra/hail` or the handler in `github.com/luminyra/berth/sdk`.
+Verify the Standard Webhooks signature first, with `github.com/luminyra/hail` or the handler in `github.com/luminyra/berth/sdk/go`.

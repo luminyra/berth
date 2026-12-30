@@ -52,7 +52,7 @@ import (
 	"github.com/luminyra/trans/rest"
 	"github.com/luminyra/trans/rpc/mw"
 	"github.com/luminyra/wake"
-	ward "github.com/luminyra/ward/sdk"
+	ward "github.com/luminyra/ward/sdk/go"
 )
 
 // Options are the parts of Run that a test or a main function chooses.

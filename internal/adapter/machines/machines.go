@@ -10,7 +10,7 @@ import (
 
 	"github.com/luminyra/memo"
 	machinev1 "github.com/luminyra/ward/api/gen/go/ward/machine/v1"
-	ward "github.com/luminyra/ward/sdk"
+	ward "github.com/luminyra/ward/sdk/go"
 )
 
 // Owner is a machine's owner and organization.
