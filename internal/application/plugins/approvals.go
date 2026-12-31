@@ -134,11 +134,13 @@ func (a approvals) Request(ctx context.Context, call dock.Call) (dock.Ticket, er
 }
 
 var errTooManyPending = errs.Wrap(plugin.ErrRateLimited, "too many pending approvals",
-	errs.Public.Attr("Too many calls wait for approval already. Try again once they are decided."))
+	errs.Public.Attr("Too many calls wait for approval or were withdrawn. Try again once some are decided or expire."))
 
 // The same call coming twice at once must open one approval: the call
 // is locked while it is looked up and opened. So is the caller while its
-// pending approvals are counted, since each of its calls may open one.
+// undecided approvals are counted, since each of its calls may open one.
+// Those it withdrew count until they would have expired: they were kept
+// and told to the app like any other, so withdrawing must not make room.
 func (s *Service) handleRequestApproval(ctx context.Context, r requestApprovalCmd) (*plugin.Approval, error) {
 	if err := s.o.Store.LockCall(ctx, r.key); err != nil {
 		return nil, err
@@ -152,7 +154,7 @@ func (s *Service) handleRequestApproval(ctx context.Context, r requestApprovalCm
 	if err := s.o.Store.LockCall(ctx, ApprovalKey{App: r.key.App, Caller: r.key.Caller}); err != nil {
 		return nil, err
 	}
-	if n, err := s.o.Store.PendingApprovals(ctx, r.key.App, r.key.Caller, now); err != nil {
+	if n, err := s.o.Store.UndecidedApprovals(ctx, r.key.App, r.key.Caller, now); err != nil {
 		return nil, err
 	} else if n >= s.o.MaxPending {
 		return nil, errTooManyPending

@@ -255,7 +255,8 @@ type Approvals struct {
 	// Keep is how long an approval, with its arguments and result, is kept
 	// after it ended. The audit trail still tells of it.
 	Keep time.Duration `toml:"keep" env:"KEEP" default:"2160h"`
-	// MaxPending bounds the approvals that one caller has waiting.
+	// MaxPending bounds the approvals that one caller has waiting. Those it
+	// withdrew count until they would have expired.
 	MaxPending int `toml:"max_pending" env:"MAX_PENDING" default:"100"`
 }
 

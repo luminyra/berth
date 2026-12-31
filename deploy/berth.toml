@@ -95,7 +95,8 @@ ttl = "24h"
 reuse = "10m"
 # How long an ended approval is kept, with its arguments and result.
 keep = "2160h"
-# The most approvals that one caller may have waiting.
+# The most approvals that one caller may have waiting. Those it withdrew
+# count until they would have expired.
 max_pending = 100
 
 [hosted]

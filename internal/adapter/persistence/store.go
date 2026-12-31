@@ -645,9 +645,9 @@ func (s *Store) StaleApprovals(ctx context.Context, before time.Time, limit int)
 	return out, err
 }
 
-func (s *Store) PendingApprovals(ctx context.Context, app, caller string, now time.Time) (int, error) {
+func (s *Store) UndecidedApprovals(ctx context.Context, app, caller string, now time.Time) (int, error) {
 	return s.db.Get[int](ctx, `SELECT count(*) FROM approvals
-		WHERE app_id = @app AND caller_id = @caller AND state = 'pending' AND expires_at > @now`,
+		WHERE app_id = @app AND caller_id = @caller AND state IN ('pending', 'cancelled') AND expires_at > @now`,
 		cask.Args{"app": app, "caller": caller, "now": now})
 }
 

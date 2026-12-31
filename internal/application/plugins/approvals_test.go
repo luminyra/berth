@@ -19,6 +19,7 @@ import (
 
 	"github.com/luminyra/berth/internal/adapter/blobs"
 	"github.com/luminyra/berth/internal/adapter/ids"
+	"github.com/luminyra/berth/internal/adapter/webhooks"
 	"github.com/luminyra/berth/internal/application/plugins"
 	"github.com/luminyra/berth/internal/domain/plugin"
 	"github.com/luminyra/dock"
@@ -260,6 +261,68 @@ func TestMachineCancelApproval(t *testing.T) {
 	}
 	if _, err := f.service.CancelApproval(ctx, c, f.askEcho(t, c, "demo")); !errors.Is(err, plugin.ErrNotFound) {
 		t.Fatalf("withdrew a non-aggregate ticket: %v", err)
+	}
+}
+
+// A withdrawn approval was kept and told to the app like any other, so
+// withdrawing makes no room for another before it would have expired.
+func TestWithdrawnApprovalsCount(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	f := newFixture(t)
+	f.add(t, "demo", "echo")
+	f.echoPolicy(t, plugin.Ask)
+	now := time.Now()
+	service, err := plugins.New(plugins.Options{
+		Store: f.store, Blobs: blobs.Dir(t.TempDir()), Sealer: noSeal{}, Runtime: &f.runtime, IDs: ids.V7{}, Notifier: webhooks.Queue{Q: f.queue}, MaxPending: 3,
+		Apps: map[string]plugins.AppPolicy{"app": {Open: true}}, Logger: slog.New(slog.DiscardHandler), Now: func() time.Time { return now },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	agent := user
+	agent.Agent = "machine"
+	// ask makes the n-th call, and withdraws it if it waits.
+	ask := func(c plugins.Caller, n int) string {
+		t.Helper()
+		srv, err := service.Server(ctx, c, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := string(post(t, srv, toolCall("demo__echo", fmt.Sprintf(`{"n":%d}`, n))))
+		page, err := service.Approvals(ctx, user, plugins.ApprovalQuery{CallerID: c.Agent, State: plugin.ApprovalPending})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, a := range page.Items {
+			if _, err := service.CancelApproval(ctx, c, a.ID()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return out
+	}
+	for n := range 3 {
+		if out := ask(agent, n); !strings.Contains(out, "pending_approval") {
+			t.Fatalf("call %d: %s", n, out)
+		}
+	}
+	// Neither another call nor a withdrawn one made again opens an approval.
+	for _, n := range []int{0, 3} {
+		if out := ask(agent, n); !strings.Contains(out, "Too many calls wait for approval or were withdrawn") {
+			t.Fatalf("call %d past the bound: %s", n, out)
+		}
+	}
+	if n, err := f.queue.Purge(ctx, "app:"+user.App); err != nil || n != 6 {
+		t.Fatalf("queued %d notices, %v; want a request and a withdrawal of 3 calls", n, err)
+	}
+	other := agent
+	other.Agent = "another"
+	if out := ask(other, 3); !strings.Contains(out, "pending_approval") {
+		t.Fatalf("another caller: %s", out)
+	}
+	now = now.Add(25 * time.Hour) // the withdrawn ones would have expired
+	if out := ask(agent, 3); !strings.Contains(out, "pending_approval") {
+		t.Fatalf("after the withdrawn ones expired: %s", out)
 	}
 }
 

@@ -96,7 +96,8 @@ type Options struct {
 	ApprovalTTL, ApprovalReuse time.Duration
 	// ApprovalKeep is how long an approval is kept after it ended.
 	ApprovalKeep time.Duration
-	// MaxPending bounds the approvals that one caller has waiting.
+	// MaxPending bounds the approvals that one caller has waiting. Those it
+	// withdrew count until they would have expired.
 	MaxPending int
 	// ToolsTTL is how long a remote server's tool list is cached.
 	ToolsTTL time.Duration
