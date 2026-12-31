@@ -6,6 +6,14 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [sdk/kotlin 0.3.0, sdk/swift 0.2.0] - 2027-01-01
+
+Released as `sdk/kotlin/v0.3.0` and `sdk/swift/v0.2.0`.
+
+### Added
+
+- clients: `completeAuthorization` in Kotlin and Swift finishes a plugin's sign-in with the ticket from the return address. berth v0.8.0 needs it.
+
 ## [sdk/typescript 0.2.0] - 2026-12-31
 
 Released as `sdk/typescript/v0.2.0`.
