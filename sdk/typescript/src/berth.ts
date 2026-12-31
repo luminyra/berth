@@ -50,6 +50,11 @@ export class BerthClient {
     return this.#http.request('POST', `/v1/installs/${segment(installId)}:authorize`, rest, { signal })
   }
 
+  completeAuthorization(input: Berth.CompleteAuthorizationRequest, signal?: AbortSignal): Promise<Berth.Install> {
+    const { installId, ...rest } = input
+    return this.#http.request('POST', `/v1/installs/${segment(installId)}:completeAuthorization`, rest, { signal })
+  }
+
   listApprovals(input: Berth.ListApprovalsRequest = {}, signal?: AbortSignal): Promise<Berth.ListApprovalsResponse> {
     return this.#http.request('GET', `/v1/approvals`, input, { signal })
   }
@@ -158,6 +163,11 @@ export namespace Berth {
   export interface StartAuthorizationResponse {
     authorizationUrl?: string
     expireTime?: string
+  }
+
+  export interface CompleteAuthorizationRequest {
+    installId: string
+    ticket?: string
   }
 
   export interface ListApprovalsRequest {

@@ -37,6 +37,10 @@ extension BerthClient {
         return try await request("POST", "/v1/installs/\(segment(input.installId)):authorize", input, excluding: ["installId"])
     }
 
+    public func completeAuthorization(_ input: Berth.CompleteAuthorizationRequest) async throws -> Berth.Install {
+        return try await request("POST", "/v1/installs/\(segment(input.installId)):completeAuthorization", input, excluding: ["installId"])
+    }
+
     public func listApprovals(_ input: Berth.ListApprovalsRequest = .init()) async throws -> Berth.ListApprovalsResponse {
         return try await request("GET", "/v1/approvals", input)
     }
@@ -295,6 +299,19 @@ extension Berth {
         ) {
             self.authorizationUrl = authorizationUrl
             self.expireTime = expireTime
+        }
+    }
+
+    public struct CompleteAuthorizationRequest: Codable, Sendable {
+        public var installId: String
+        public var ticket: String?
+
+        public init(
+            installId: String,
+            ticket: String? = nil
+        ) {
+            self.installId = installId
+            self.ticket = ticket
         }
     }
 

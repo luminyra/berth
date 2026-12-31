@@ -6,6 +6,14 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- clients: `completeAuthorization` finishes a plugin's sign-in with the ticket from the return address.
+
+## [0.8.0, api 0.4.0] - 2026-12-31
+
+Released as `v0.8.0` and `api/v0.4.0`.
+
 ### Security
 
 - A call whose arguments contain bidirectional embeddings, overrides or isolates, tag characters or line separators cannot wait for approval, because it may read differently to whoever approves it. The agent is told which character to leave out. Calls that need no approval are unchanged.

@@ -40,6 +40,9 @@ class BerthClient(
     suspend fun startAuthorization(input: StartAuthorizationRequest): StartAuthorizationResponse =
         http.request("POST", "/v1/installs/${segment(input.installId)}:authorize", json(input, "installId"))
 
+    suspend fun completeAuthorization(input: CompleteAuthorizationRequest): Install =
+        http.request("POST", "/v1/installs/${segment(input.installId)}:completeAuthorization", json(input, "installId"))
+
     suspend fun listApprovals(input: ListApprovalsRequest = ListApprovalsRequest()): ListApprovalsResponse =
         http.request("GET", "/v1/approvals", json(input))
 
@@ -180,6 +183,14 @@ data class StartAuthorizationResponse(
     val expireTime: String? = null,
 ) {
     override fun toString(): String = "StartAuthorizationResponse([redacted])"
+}
+
+@Serializable
+data class CompleteAuthorizationRequest(
+    val installId: String,
+    val ticket: String? = null,
+) {
+    override fun toString(): String = "CompleteAuthorizationRequest([redacted])"
 }
 
 @Serializable

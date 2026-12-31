@@ -13,7 +13,7 @@ function recording(...responses) {
 }
 
 test('only the reviewed user methods are exposed', () => {
-  assert.equal(Object.getOwnPropertyNames(BerthClient.prototype).length - 1, 13)
+  assert.equal(Object.getOwnPropertyNames(BerthClient.prototype).length - 1, 14)
 })
 
 test('binds the HTTP path, body, credentials and abort signal', async () => {
