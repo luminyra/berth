@@ -2,17 +2,9 @@ package dev.luminyra.berth
 
 import kotlin.test.*
 import kotlinx.coroutines.runBlocking
-import okhttp3.*
-import okhttp3.ResponseBody.Companion.toResponseBody
 
 class ClientTest {
     private val base = "https://api.test/gateway"
-    private fun mock(handler: (Request) -> Response) = OkHttpClient.Builder()
-        .addInterceptor { handler(it.request()) }.build()
-
-    private fun Request.reply(json: String = "{}", status: Int = 200) = Response.Builder()
-        .request(this).protocol(Protocol.HTTP_1_1).code(status).message("test")
-        .body(json.toResponseBody()).build()
 
     @Test fun rejectServiceCredentialsBeforeTransport() = runBlocking {
         val client = mock { error("Unexpected transport call") }
@@ -24,8 +16,7 @@ class ClientTest {
 
     @Test fun readErrorDetailsAndBackoff() = runBlocking {
         val client = mock {
-            it.reply("""{"message":"slow","details":[{"reason":"LIMIT"}]}""", 429)
-                .newBuilder().header("Retry-After", "10").build()
+            Reply("""{"message":"slow","details":[{"reason":"LIMIT"}]}""", 429, "Retry-After" to "10")
         }
         val http = ServiceHttp(base, { "user" }, client)
         val error = assertFailsWith<HttpError> { http.request<Unit>("GET", "/test") }
@@ -35,18 +26,18 @@ class ClientTest {
     }
 
     @Test fun pluginIdIsOnePathSegment() = runBlocking {
-        lateinit var request: Request
-        val client = BerthClient(base, { "user" }, mock { request = it; it.reply() })
+        lateinit var request: Sent
+        val client = BerthClient(base, { "user" }, mock { request = it; Reply() })
         client.getPlugin(GetPluginRequest("x/y"))
         assertEquals("/gateway/v1/plugins/x%2Fy", request.url.encodedPath)
-        assertNull(request.url.query)
+        assertEquals("", request.url.encodedQuery)
         assertFailsWith<IllegalArgumentException> { client.getPlugin(GetPluginRequest("..")) }
         Unit
     }
 
     @Test fun mainFrameAndReadAllowlistGuardBridgeToken() = runBlocking {
         val client = BerthClient(base, { "ward-token" }, mock {
-            it.reply("""{"url":"https://pages.test/a","token":"page-token","bridgeUrl":"https://api.test/v1/bridge","permissions":["profile"],"expireTime":"2030-01-01T00:00:00Z"}""")
+            Reply("""{"url":"https://pages.test/a","token":"page-token","bridgeUrl":"https://api.test/v1/bridge","permissions":["profile"],"expireTime":"2030-01-01T00:00:00Z"}""")
         })
         val host = BerthPageHost.open(client, OpenPageRequest("i","home"), setOf("https://pages.test"),
             "https://api.test/v1/bridge", reads = mapOf("profile" to { it }, "private" to { it }), clock = { 0L })
@@ -73,7 +64,7 @@ class ClientTest {
             requests++
             val expiry = if (requests == 1) 10 else 20
             val page = if (requests > 2) "other" else "a"
-            it.reply("""{"url":"https://pages.test/$page","token":"t$requests","bridgeUrl":"https://api.test/b","expireTime":"1970-01-01T00:00:${expiry}Z"}""")
+            Reply("""{"url":"https://pages.test/$page","token":"t$requests","bridgeUrl":"https://api.test/b","expireTime":"1970-01-01T00:00:${expiry}Z"}""")
         })
         val host = BerthPageHost.open(client, OpenPageRequest("i","home"), setOf("https://pages.test"),
             "https://api.test/b", clock = { now })
@@ -88,11 +79,26 @@ class ClientTest {
 
     @Test fun oauthRejectsUnexpectedProvider() = runBlocking {
         val client = BerthClient(base, { "user" }, mock {
-            it.reply("""{"authorizationUrl":"https://evil.test/auth","expireTime":"2100-01-01T00:00:00Z"}""")
+            Reply("""{"authorizationUrl":"https://evil.test/auth","expireTime":"2100-01-01T00:00:00Z"}""")
         })
         assertFailsWith<IllegalArgumentException> {
             client.authorizationLink("i", "https://app.test/result", setOf("https://oauth.test"))
         }
+        Unit
+    }
+
+    @Test fun addressesReadAsBrowsersWriteThem() = runBlocking {
+        suspend fun page(url: String, vararg origins: String) =
+            BerthPageHost.open(BerthClient(base, { "user" }, mock {
+                Reply("""{"url":"$url","token":"t","bridgeUrl":"https://API.test:443/b","expireTime":"2100-01-01T00:00:00Z"}""")
+            }), OpenPageRequest("i", "home"), setOf(*origins), "https://api.test/b").url
+        assertEquals("https://pages.test/a?x=1&y", page("https://Pages.test:443/a?x=1&y", "https://pages.test"))
+        assertEquals("https://pages.test/?x=%2F", page("https://pages.test?x=%2F", "https://PAGES.test/"))
+        assertEquals("https://pages.test:8443/", page("https://pages.test:8443", "https://pages.test:8443"))
+        for (origin in listOf("https://pages.test", "https://pages.test:8443/a", "http://pages.test:8443")) {
+            assertFailsWith<IllegalArgumentException> { page("https://pages.test:8443", origin) }
+        }
+        assertFailsWith<IllegalArgumentException> { page("https://pages.test@evil.test/", "https://pages.test") }
         Unit
     }
 }

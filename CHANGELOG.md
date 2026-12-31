@@ -10,6 +10,18 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - The console API under `/v1/console/` takes a Ward access token alone. It no longer accepts the signed `Identity-*` headers of a gateway, which every service that holds the gateway secret can make. A gateway in front must pass `Authorization` on. The API for users and `/mcp` accept both as before.
 
+## [sdk/kotlin 0.2.0] - 2026-12-31
+
+Released as `sdk/kotlin/v0.2.0`.
+
+### Added
+
+- clients: The Kotlin client is a Kotlin Multiplatform library for the JVM, Android and iOS.
+
+### Changed
+
+- clients: **Breaking** in Kotlin: `httpClient` is a Ktor `HttpClient` instead of an `OkHttpClient`, network failures are `kotlinx.io.IOException` (still `java.io.IOException` on the JVM and Android), and Android needs API 26.
+
 ## [0.7.0] - 2026-12-31
 
 Released as `v0.7.0`.

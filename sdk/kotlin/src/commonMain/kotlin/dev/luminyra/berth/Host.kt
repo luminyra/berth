@@ -1,26 +1,37 @@
 package dev.luminyra.berth
 
+import io.ktor.http.URLProtocol
+import kotlin.concurrent.Volatile
+import kotlin.time.Clock
 import kotlin.time.Instant
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.*
-import okhttp3.HttpUrl
 
-private fun secure(value: String): HttpUrl = endpoint(value).also { require(it.isHttps) }
+/** An HTTPS address the way browsers write it: a lowercase host, no default port and always a path. */
+private fun secure(value: String): String {
+    val url = endpoint(value)
+    require(url.protocol == URLProtocol.HTTPS) { "Expected an HTTPS address" }
+    val port = if (url.port == url.protocol.defaultPort) "" else ":${url.port}"
+    val rest = value.substringAfter("://").dropWhile { it != '/' && it != '?' }
+    return "https://${url.host}$port${if (rest.startsWith("/")) rest else "/$rest"}"
+}
 
-private fun HttpUrl.origin() = newBuilder().encodedPath("/").query(null).build()
+/** The part of a [secure] address up to its path, with the first slash. */
+private fun origin(address: String) = address.substring(0, address.indexOf('/', "https://".length) + 1)
+private fun now() = Clock.System.now().toEpochMilliseconds()
 private fun expiry(value: String?) = Instant.parse(requireNotNull(value)).toEpochMilliseconds()
 
 /** The app supplies a fixed HTTPS App Link and allowed identity-provider origins. */
 suspend fun BerthClient.authorizationLink(
     installId: String, returnUrl: String, allowedOrigins: Set<String>,
 ): StartAuthorizationResponse {
-    require(secure(returnUrl).query == null && allowedOrigins.isNotEmpty())
+    require('?' !in secure(returnUrl) && allowedOrigins.isNotEmpty())
     val reply = startAuthorization(StartAuthorizationRequest(installId, returnUrl))
-    val origin = secure(requireNotNull(reply.authorizationUrl)).origin()
+    val origin = origin(secure(requireNotNull(reply.authorizationUrl)))
     require(allowedOrigins.any { secure(it) == origin })
-    check(expiry(reply.expireTime) > System.currentTimeMillis())
+    check(expiry(reply.expireTime) > now())
     return reply
 }
 
@@ -30,15 +41,14 @@ typealias PageHandler = suspend (JsonElement) -> JsonElement
 class BerthPageHost private constructor(
     private val client: BerthClient,
     private val request: OpenPageRequest,
-    private val page: HttpUrl,
-    private val bridge: HttpUrl,
+    val url: String,
+    private val bridge: String,
     private val permissions: Set<String>,
     private val reads: Map<String, PageHandler>,
     private val actions: Map<String, PageHandler>,
     private val clock: () -> Long,
     initial: OpenPageResponse,
 ) {
-    val url: String get() = page.toString()
     private val lock = Mutex()
     @Volatile private var grant = initial
     val expiresAtMs: Long get() = expiry(grant.expireTime)
@@ -51,15 +61,15 @@ class BerthPageHost private constructor(
             bridgeUrl: String,
             reads: Map<String, PageHandler> = emptyMap(),
             actions: Map<String, PageHandler> = emptyMap(),
-            clock: () -> Long = System::currentTimeMillis,
+            clock: () -> Long = ::now,
         ): BerthPageHost {
             val initial = client.openPage(request)
-            val page = secure(requireNotNull(initial.url))
-            require(pageOrigins.any { secure(it) == page.origin() })
+            val url = secure(requireNotNull(initial.url))
+            require(pageOrigins.any { secure(it) == origin(url) })
             val bridge = secure(bridgeUrl)
-            require(bridge.query == null && secure(requireNotNull(initial.bridgeUrl)) == bridge)
+            require('?' !in bridge && secure(requireNotNull(initial.bridgeUrl)) == bridge)
             check(!initial.token.isNullOrBlank() && expiry(initial.expireTime) > clock())
-            return BerthPageHost(client, request, page, bridge, initial.permissions.orEmpty().toSet(),
+            return BerthPageHost(client, request, url, bridge, initial.permissions.orEmpty().toSet(),
                 reads.toMap(), actions.toMap(), clock, initial)
         }
     }
@@ -69,7 +79,7 @@ class BerthPageHost private constructor(
         require(leadMs >= 0)
         if (expiresAtMs - clock() > leadMs) return@withLock null
         val fresh = client.openPage(request)
-        check(secure(requireNotNull(fresh.url)) == page && secure(requireNotNull(fresh.bridgeUrl)) == bridge)
+        check(secure(requireNotNull(fresh.url)) == url && secure(requireNotNull(fresh.bridgeUrl)) == bridge)
         check(fresh.permissions.orEmpty().toSet() == permissions && !fresh.token.isNullOrBlank())
         check(expiry(fresh.expireTime) > clock())
         grant = fresh
@@ -111,7 +121,7 @@ class BerthPageHost private constructor(
         if (expiry(active.expireTime) <= clock()) return deny()
         if (method == "hello") return reply("result", buildJsonObject {
             put("token", active.token)
-            put("bridge_url", bridge.toString())
+            put("bridge_url", bridge)
             put("permissions", JsonArray(permissions.map { JsonPrimitive(it) }))
             put("context", context)
             put("theme", theme)
