@@ -6,13 +6,13 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-### Added
-
-- clients: `completeAuthorization` finishes a plugin's sign-in with the ticket from the return address.
-
 ## [0.8.0, api 0.4.0] - 2026-12-31
 
 Released as `v0.8.0` and `api/v0.4.0`.
+
+### Added
+
+- clients: `completeAuthorization` finishes a plugin's sign-in with the ticket from the return address.
 
 ### Security
 
@@ -21,6 +21,10 @@ Released as `v0.8.0` and `api/v0.4.0`.
 - A caller has at most `approvals.max_pending` (100) approvals waiting. Those it withdrew count until they would have expired (`approvals.ttl`). A call whose arguments are larger than 256 KiB cannot wait for approval. Approvals are deleted `approvals.keep` (90 days) after they ended; the audit trail keeps its record of them.
 - **Breaking:** An OAuth sign-in to a plugin is finished by the user who started it. `GET /oauth/callback` stores no tokens any more: it returns to the app with `berth_auth=confirm` and a `berth_ticket`, which the app passes to the new `CompleteAuthorization` (`POST /v1/installs/{install_id}:completeAuthorization`) with its user's access token. `StartAuthorization` requires `return_url`. `berth_auth` is no longer `ok` or `failed`. See [Finishing a sign-in](README.md#finishing-a-sign-in).
 - The console API under `/v1/console/` takes a Ward access token alone. It no longer accepts the signed `Identity-*` headers of a gateway, which every service that holds the gateway secret can make. A gateway in front must pass `Authorization` on. The API for users and `/mcp` accept both as before.
+
+### Dependencies
+
+- Requires `berth/api v0.4.0`, `ward/api v0.12.0` and `tick v0.4.2`.
 
 ## [sdk/kotlin 0.2.0] - 2026-12-31
 
