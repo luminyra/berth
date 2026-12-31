@@ -6,6 +6,14 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [sdk/typescript 0.2.0] - 2026-12-31
+
+Released as `sdk/typescript/v0.2.0`.
+
+### Added
+
+- clients: The TypeScript client is on npm: `npm install @luminyra/berth`.
+
 ## [0.8.0, api 0.4.0] - 2026-12-31
 
 Released as `v0.8.0` and `api/v0.4.0`.
