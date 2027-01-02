@@ -384,6 +384,12 @@ console_admin_role = "berth_admin"
 console_operator_role = "berth_operator"
 ```
 
+To have the operators of Deck's own Ward app manage the app, without signing in to it, name that app there too. It must not be one that berth serves, and it is the console of one app alone. Its operators hold the roles above in Deck's app. `GET /v1/console/me` then reports the managed app as `appId` and theirs as `consoleApp`. Their tokens are refused outside `/v1/console/`, so they have no installs or approvals of their own.
+
+```toml
+console_app = "<Deck's Ward app>"
+```
+
 Grant these as Ward **app roles**. An admin manages policies, approvals, content plugins and audit for that app. An operator manages the global marketplace, including trusted sources and package review. Enable the latter only for an audience whose role assignments you trust across the platform. Organization roles and machine credentials cannot grant console access. The console reads the roles from the Ward access token alone and ignores the signed `Identity-*` headers of a gateway, so a gateway in front of `/v1/console/` must pass `Authorization` on.
 
 `GET /v1/console/me` reports the verified user, app, organization and capabilities. Interactive management requests use the corresponding AdminService paths under `/v1/console/`, excluding event publication. The server records the signed-in user's ID on app approval decisions. Keep service keys on the backend. OAuth return URLs must allow the Deck origin and path used for sign-in.

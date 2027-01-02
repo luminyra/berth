@@ -32,3 +32,21 @@ func TestConsoleRolesAreScopedToWardApp(t *testing.T) {
 		t.Fatal("machine accepted")
 	}
 }
+
+func TestOperatorsOfTheConsoleAppManageTheAppTheyServe(t *testing.T) {
+	auth := Auth{Apps: []string{"client"}, Consoles: map[string]string{"deck": "client"},
+		ConsoleRoles: map[string]ConsoleRoles{"client": {Admin: "manage", EnrollmentRole: "enroll", EnrollmentTargets: []string{"other"}}}}
+	id := pass.Identity{Subject: "user", App: "deck", Roles: []string{"manage", "enroll"}, OrgRoles: []string{"owner"}}
+	u, err := auth.consoleUser(pass.WithIdentity(t.Context(), id))
+	if err != nil || u.App != "client" || u.ConsoleApp != "deck" || !u.Admin || u.Operator || u.CanEnroll || len(u.OrgRoles) != 0 {
+		t.Fatalf("operator: %+v %v", u, err)
+	}
+	id.Roles, id.OrgRoles = []string{"viewer"}, []string{"manage"}
+	if u, err = auth.consoleUser(pass.WithIdentity(t.Context(), id)); err != nil || u.Admin {
+		t.Fatalf("operator without the role elevated: %+v %v", u, err)
+	}
+	// An operator is no user of the app, and no caller of anything else.
+	if _, err := auth.Caller(pass.WithIdentity(t.Context(), id)); err == nil {
+		t.Fatal("operator accepted as a user of an app")
+	}
+}

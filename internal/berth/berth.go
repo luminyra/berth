@@ -243,11 +243,19 @@ func assemble(ctx context.Context, cfg Config, o Options, base *slog.Logger, onC
 	// Every service behind the gateway holds its secret, so its word makes
 	// no administrator or operator: the console takes ward's tokens alone.
 	vc.GatewaySecrets = nil
+	consoles := map[string]string{}
+	vc.Apps = cfg.AppIDs()
+	for _, a := range cfg.Apps {
+		if a.ConsoleApp != "" {
+			consoles[a.ConsoleApp] = a.ID
+			vc.Apps = append(vc.Apps, a.ConsoleApp)
+		}
+	}
 	consoleVerifier, err := ward.NewVerifier(vc)
 	if err != nil {
 		return nil, srv.UsageError(fmt.Errorf("auth: %w", err))
 	}
-	auth := rpc.Auth{Enrollments: rpc.Enrollments{Issuer: cfg.Auth.Issuer, Pending: make(map[string]bool), Store: catalog}, Apps: cfg.AppIDs(), Verifier: verifier, ConsoleVerifier: consoleVerifier, Bridge: bridgeVerifier, ConsoleRoles: make(map[string]rpc.ConsoleRoles), Hosted: hostedConsole(pool, cfg.Hosted)}
+	auth := rpc.Auth{Enrollments: rpc.Enrollments{Issuer: cfg.Auth.Issuer, Pending: make(map[string]bool), Store: catalog}, Apps: cfg.AppIDs(), Verifier: verifier, ConsoleVerifier: consoleVerifier, Bridge: bridgeVerifier, ConsoleRoles: make(map[string]rpc.ConsoleRoles), Consoles: consoles, Hosted: hostedConsole(pool, cfg.Hosted)}
 	for _, a := range cfg.Apps {
 		auth.ConsoleRoles[a.ID] = rpc.ConsoleRoles{Admin: a.ConsoleAdminRole, Operator: a.ConsoleOperatorRole, EnrollmentRole: a.EnrollmentRole, EnrollmentTargets: a.EnrollmentTargets}
 		if a.RequiresEnrollment {

@@ -89,6 +89,10 @@ type App struct {
 	// Optional Ward app roles for interactive console access.
 	ConsoleAdminRole    string `toml:"console_admin_role"`
 	ConsoleOperatorRole string `toml:"console_operator_role"`
+	// ConsoleApp is the ward app of the platform's operators, as in the other
+	// services. Those who hold the roles above there manage this app, and are no
+	// users of it. berth does not serve it otherwise.
+	ConsoleApp string `toml:"console_app"`
 	// An app may be deployed dormant and activated by a delegated human.
 	RequiresEnrollment bool     `toml:"requires_enrollment"`
 	EnrollmentRole     string   `toml:"enrollment_role"`
@@ -364,8 +368,18 @@ func (c *Config) Validate() error {
 			p.Addf(at("apps", i)+".secret_key", "is required to ask ward who owns a machine")
 		}
 	}
+	consoles := map[string]bool{}
 	for i, a := range c.Apps {
 		field := at("apps", i)
+		if a.ConsoleApp != "" {
+			if apps[a.ConsoleApp] || consoles[a.ConsoleApp] || a.ConsoleApp == rpc.OperatorTenant {
+				p.Addf(field+".console_app", "must be an app that berth does not serve, and the console of one app alone")
+			}
+			if a.ConsoleAdminRole == "" {
+				p.Addf(field+".console_admin_role", "is required with console_app")
+			}
+			consoles[a.ConsoleApp] = true
+		}
 		if (a.EnrollmentRole != "") != (len(a.EnrollmentTargets) > 0) {
 			p.Addf(field, "enrollment_role and enrollment_targets must be configured together")
 		}

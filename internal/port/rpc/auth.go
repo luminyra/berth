@@ -76,7 +76,10 @@ type Auth struct {
 	// Apps are the app IDs berth serves.
 	Apps         []string
 	ConsoleRoles map[string]ConsoleRoles
-	Enrollments  Enrollments
+	// Consoles are the apps whose operators manage a served app, by their own
+	// app. Their tokens count in the console alone.
+	Consoles    map[string]string
+	Enrollments Enrollments
 	// Verifier checks ward's access tokens and, with gateway secrets, the
 	// identity headers quay signs.
 	Verifier *ward.Verifier

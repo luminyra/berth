@@ -26,3 +26,23 @@ func TestEnrollmentConfig(t *testing.T) {
 		})
 	}
 }
+
+func TestConsoleAppConfig(t *testing.T) {
+	const role = "\nconsole_admin_role=\"berth_admin\"\n"
+	for _, tc := range []struct {
+		name, extra string
+		valid       bool
+	}{
+		{"operators", role + "console_app=\"deck\"\n", true},
+		{"without a role", "\nconsole_app=\"deck\"\n", false},
+		{"a served app", role + "console_app=\"app-1\"\n", false},
+		{"two apps", role + "console_app=\"deck\"\n[[apps]]\nid=\"app-2\"" + role + "console_app=\"deck\"\n", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := load(t, strings.Replace(valid(t), "\n[auth]", tc.extra+"\n[auth]", 1))
+			if (err == nil) != tc.valid {
+				t.Fatalf("valid=%v, err=%v", tc.valid, err)
+			}
+		})
+	}
+}

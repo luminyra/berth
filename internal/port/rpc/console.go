@@ -29,12 +29,23 @@ type consoleUser struct {
 	Admin     bool     `json:"admin"`
 	Operator  bool     `json:"operator"`
 	CanEnroll bool     `json:"canEnroll,omitempty"`
+	// ConsoleApp is the app of an operator who is no user of App.
+	ConsoleApp string `json:"consoleApp,omitempty"`
 }
 
 func (a Auth) consoleUser(ctx context.Context) (consoleUser, error) {
 	id, ok := ward.UserFromContext(ctx)
 	if !ok {
 		return consoleUser{}, errNotUser
+	}
+	if app := a.Consoles[id.AppID]; app != "" {
+		if err := a.requireApp(ctx, app); err != nil {
+			return consoleUser{}, err
+		}
+		roles := a.ConsoleRoles[app]
+		return consoleUser{App: app, User: id.UserID, OrgRoles: []string{}, ConsoleApp: id.AppID,
+			Admin:    roles.Admin != "" && id.HasRole(roles.Admin),
+			Operator: roles.Operator != "" && id.HasRole(roles.Operator)}, nil
 	}
 	if err := a.requireApp(ctx, id.AppID); err != nil {
 		return consoleUser{}, err
