@@ -25,8 +25,35 @@ func runtimeOf(r plugin.Runtime) pluginv1.Runtime {
 		return pluginv1.Runtime_RUNTIME_HOSTED
 	case plugin.Remote:
 		return pluginv1.Runtime_RUNTIME_REMOTE
+	case plugin.ContentOnly:
+		return pluginv1.Runtime_RUNTIME_CONTENT
 	}
 	return pluginv1.Runtime_RUNTIME_UNSPECIFIED
+}
+
+func marketQuery(r *pluginv1.ListPluginsRequest) (plugins.MarketQuery, error) {
+	q := plugins.MarketQuery{Query: r.GetQuery(), Limit: int(r.GetPageSize()), Cursor: r.GetPageToken()}
+	switch r.GetRuntime() {
+	case pluginv1.Runtime_RUNTIME_UNSPECIFIED:
+	case pluginv1.Runtime_RUNTIME_HOSTED:
+		q.Runtime = plugin.Hosted
+	case pluginv1.Runtime_RUNTIME_REMOTE:
+		q.Runtime = plugin.Remote
+	case pluginv1.Runtime_RUNTIME_CONTENT:
+		q.Runtime = plugin.ContentOnly
+	default:
+		return q, plugin.Invalid("runtime", "unknown runtime")
+	}
+	switch r.GetOrigin() {
+	case pluginv1.Origin_ORIGIN_UNSPECIFIED:
+	case pluginv1.Origin_ORIGIN_OFFICIAL:
+		q.Origin = plugin.OfficialOrigin
+	case pluginv1.Origin_ORIGIN_COMMUNITY:
+		q.Origin = plugin.CommunityOrigin
+	default:
+		return q, plugin.Invalid("origin", "unknown origin")
+	}
+	return q, nil
 }
 
 func permissionOf(p plugin.Permission) pluginv1.Permission { return pluginv1.Permission(p) }
@@ -65,6 +92,8 @@ func reviewOf(r plugin.Review) pluginv1.Review {
 		return pluginv1.Review_REVIEW_APPROVED
 	case plugin.Rejected:
 		return pluginv1.Review_REVIEW_REJECTED
+	case plugin.Withdrawn:
+		return pluginv1.Review_REVIEW_WITHDRAWN
 	}
 	return pluginv1.Review_REVIEW_UNSPECIFIED
 }
@@ -77,13 +106,108 @@ func reviewFrom(r pluginv1.Review) plugin.Review {
 		return plugin.Rejected
 	case pluginv1.Review_REVIEW_PENDING:
 		return plugin.Pending
+	case pluginv1.Review_REVIEW_WITHDRAWN:
+		return plugin.Withdrawn
 	}
 	return ""
 }
 
 func pluginOf(p plugin.Plugin) *pluginv1.Plugin {
 	return &pluginv1.Plugin{Id: p.ID, Package: p.Package, Name: p.Name, Runtime: runtimeOf(p.Runtime), Kind: p.Kind,
-		Summary: p.Summary, Summaries: p.Summaries, Icon: p.Icon, LatestVersion: p.Latest, SourceId: p.SourceID}
+		Summary: p.Summary, Summaries: p.Summaries, Icon: p.Icon, LatestVersion: p.Latest, SourceId: p.SourceID,
+		Publisher: publisherInfoOf(p.Publisher), HasScripts: p.HasScripts, Suspended: p.Stopped()}
+}
+
+func publisherInfoOf(p plugin.Publisher) *pluginv1.PublisherInfo {
+	if p.ID == "" {
+		return nil
+	}
+	return &pluginv1.PublisherInfo{Id: p.ID, Name: p.Name, Official: p.Official, Verified: p.Verified}
+}
+
+func publisherOf(p plugin.Publisher) *pluginv1.Publisher {
+	if p.ID == "" {
+		return nil
+	}
+	return &pluginv1.Publisher{Id: p.ID, AppId: p.App, UserId: p.User, Official: p.Official, Verified: p.Verified, Suspended: p.Suspended,
+		Name: p.Name, CreateTime: ts(p.CreatedAt), UpdateTime: ts(p.UpdatedAt)}
+}
+
+func filesOf(files []plugin.File) []*pluginv1.ContentFile {
+	out := make([]*pluginv1.ContentFile, len(files))
+	for i, f := range files {
+		out[i] = &pluginv1.ContentFile{Path: f.Path, Size: int32(f.Size), Sha256: f.SHA256} //nolint:gosec // a package has at most 4 MiB
+	}
+	return out
+}
+
+func findingsOf(found []plugin.Finding) []*pluginv1.Finding {
+	out := make([]*pluginv1.Finding, len(found))
+	for i, f := range found {
+		out[i] = &pluginv1.Finding{Code: f.Code, Path: f.Path, Detail: f.Detail}
+	}
+	return out
+}
+
+func filesFrom(files []*pluginv1.SubmissionFile) []plugin.FileData {
+	out := make([]plugin.FileData, len(files))
+	for i, f := range files {
+		out[i] = plugin.FileData{Path: f.GetPath(), Data: f.GetData()}
+	}
+	return out
+}
+
+func submissionFrom(r *pluginv1.SubmitPluginRequest) plugins.Submission {
+	return plugins.Submission{PluginID: r.GetPluginId(), Name: r.GetName(), Summary: r.GetSummary(), Icon: r.GetIcon(), Version: r.GetVersion(),
+		ReleaseNote: r.GetReleaseNote(), Archive: r.GetArchive(), Files: filesFrom(r.GetFiles())}
+}
+
+func submittedOf(s plugins.Submitted) *pluginv1.SubmitPluginResponse {
+	out := &pluginv1.SubmitPluginResponse{Findings: findingsOf(s.Findings)}
+	if s.Version.PluginID != "" {
+		out.Version = versionOf(s.Version)
+	}
+	return out
+}
+
+func appSubmissionOf(s plugins.ReviewedSubmission) *pluginv1.AppSubmission {
+	out := &pluginv1.AppSubmission{Plugin: pluginOf(s.Plugin), Version: versionOf(s.Version)}
+	if s.Previous != nil {
+		out.Previous = versionOf(*s.Previous)
+	}
+	return out
+}
+
+func reportOf(r plugin.Report) *pluginv1.Report {
+	state := pluginv1.ReportState_REPORT_STATE_OPEN
+	if r.State == plugin.ReportResolved {
+		state = pluginv1.ReportState_REPORT_STATE_RESOLVED
+	}
+	return &pluginv1.Report{Id: r.ID, PluginId: r.PluginID, PluginName: r.PluginName, UserId: r.User, Reason: r.Reason, Note: r.Note, State: state,
+		ResolveNote: r.ResolveNote, ResolvedBy: r.ResolvedBy, CreateTime: ts(r.CreatedAt), ResolveTime: ts(r.ResolvedAt)}
+}
+
+func reportStateFrom(s pluginv1.ReportState) (plugin.ReportState, error) {
+	switch s {
+	case pluginv1.ReportState_REPORT_STATE_UNSPECIFIED:
+		return "", nil
+	case pluginv1.ReportState_REPORT_STATE_OPEN:
+		return plugin.ReportOpen, nil
+	case pluginv1.ReportState_REPORT_STATE_RESOLVED:
+		return plugin.ReportResolved, nil
+	}
+	return "", plugin.Invalid("state", "unknown report state")
+}
+
+//nolint:gosec // Settle bounds the limits
+func settingsOf(m plugin.MarketSettings) *pluginv1.MarketSettings {
+	return &pluginv1.MarketSettings{SubmissionsOpen: m.Open, MaxPackageBytes: int32(m.MaxPackage), MaxPluginsPerPublisher: int32(m.MaxPlugins),
+		MaxPendingPerPublisher: int32(m.MaxPending), ReservedWords: m.ReservedWords, ScriptModules: m.ScriptModules, Revision: m.Revision}
+}
+
+func settingsFrom(m *pluginv1.MarketSettings) plugin.MarketSettings {
+	return plugin.MarketSettings{Open: m.GetSubmissionsOpen(), MaxPackage: int(m.GetMaxPackageBytes()), MaxPlugins: int(m.GetMaxPluginsPerPublisher()),
+		MaxPending: int(m.GetMaxPendingPerPublisher()), ReservedWords: m.GetReservedWords(), ScriptModules: m.GetScriptModules(), Revision: m.GetRevision()}
 }
 
 func toolOf(t plugin.Tool) *pluginv1.Tool {
@@ -102,6 +226,14 @@ func versionOf(v plugin.Version) *pluginv1.Version {
 	}
 	for _, c := range m.Credentials {
 		out.Credentials = append(out.Credentials, &pluginv1.CredentialSpec{Name: c.Name, Label: c.Label, Kind: c.Kind, Required: c.Required, Env: c.Env})
+	}
+	if m.Runtime == plugin.ContentOnly {
+		out.Files, out.HasScripts, out.Digest, out.ReleaseNote = filesOf(m.Files), m.HasScripts(), v.PackageDigest, m.ReleaseNote
+		out.Publisher, out.SubmitTime, out.ReviewTime = publisherInfoOf(v.Publisher), ts(v.CreatedAt), ts(v.ReviewedAt)
+		// The plugin has the icon, which would make up most of a list.
+		bare := *m
+		bare.Icon = ""
+		m = &bare
 	}
 	if raw, err := json.Marshal(m); err == nil {
 		out.ManifestJson = string(raw)
@@ -142,6 +274,7 @@ func installOf(i plugins.InstallInfo) *pluginv1.Install {
 		Id: in.ID(), AppId: in.App, Scope: scope, OwnerId: in.Owner, PluginId: in.PluginID, Version: in.Version, Enabled: in.Enabled,
 		Options: structOf(in.Options), ToolPermissions: permissionsOf(in.Permissions), AgentsDefault: in.AgentsDefault, Agents: in.Agents,
 		Credentials: i.Credentials, Auth: auth, Revision: in.Root.Version(), CreateTime: ts(in.CreatedAt), UpdateTime: ts(in.UpdatedAt),
+		LatestVersion: i.Latest, UpdateAvailable: i.Update, UpdateAddsScripts: i.UpdateAddsScripts, Usable: i.Usable,
 	}
 }
 

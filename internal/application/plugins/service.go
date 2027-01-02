@@ -58,13 +58,17 @@ type AppPolicy struct {
 	ReturnURLs []string
 }
 
-// allows reports whether the app offers a plugin: as it decided, or else as
-// the policy says.
-func (p AppPolicy) allows(a plugin.AppPlugin, decided bool) bool {
-	if decided {
+// allows reports whether app offers a plugin: as it decided, or else as the
+// policy says. A plugin that an app owns is offered by that app alone, which
+// need not allow it first.
+func (p AppPolicy) allows(app, owner string, a plugin.AppPlugin, decided bool) bool {
+	switch {
+	case owner != "" && owner != app:
+		return false
+	case decided:
 		return a.Allowed
 	}
-	return p.Open
+	return p.Open || owner != ""
 }
 
 // Options configure the service.

@@ -38,6 +38,18 @@ type commands struct {
 	setAppPlugin  writ.Command[SetAppPluginRequest, plugin.AppPlugin]
 	storeVersion  writ.Command[storeVersionCmd, struct{}]
 
+	// Content plugin, publisher & report writes.
+	savePublisher     writ.Command[SavePublisherRequest, plugin.Publisher]
+	updatePublisher   writ.Command[UpdatePublisherRequest, plugin.Publisher]
+	setMarketSettings writ.Command[SetMarketSettingsRequest, plugin.MarketSettings]
+	submit            writ.Command[SubmitRequest, Submitted]
+	storeSubmission   writ.Command[storeSubmissionCmd, plugin.Version]
+	withdraw          writ.Command[WithdrawRequest, plugin.Version]
+	reviewSubmission  writ.Command[ReviewSubmissionRequest, plugin.Version]
+	suspendPlugin     writ.Command[SuspendPluginRequest, plugin.Plugin]
+	report            writ.Command[ReportRequest, struct{}]
+	resolveReport     writ.Command[ResolveReportRequest, plugin.Report]
+
 	// Install, credential & OAuth writes.
 	install               writ.Command[InstallRequest, *plugin.Install]
 	update                writ.Command[UpdateRequest, *plugin.Install]
@@ -105,6 +117,21 @@ func (s *Service) commands() *commands {
 					s.tools.forget(r.AppPlugin.PluginID)
 				}))...),
 			storeVersion: writ.NewCommand("plugins.StoreVersion", writ.Func[storeVersionCmd, struct{}](s.handleStoreVersion), tx...),
+
+			// Content plugins, publishers & reports.
+			savePublisher:     writ.NewCommand("plugins.SavePublisher", writ.Func[SavePublisherRequest, plugin.Publisher](s.handleSavePublisher), tx...),
+			updatePublisher:   writ.NewCommand("plugins.UpdatePublisher", writ.Func[UpdatePublisherRequest, plugin.Publisher](s.handleUpdatePublisher), tx...),
+			setMarketSettings: writ.NewCommand("plugins.SetMarketSettings", writ.Func[SetMarketSettingsRequest, plugin.MarketSettings](s.handleSetMarketSettings), tx...),
+			submit:            writ.NewCommand("plugins.Submit", writ.Func[SubmitRequest, Submitted](s.handleSubmit), plain...),
+			storeSubmission:   writ.NewCommand("plugins.StoreSubmission", writ.Func[storeSubmissionCmd, plugin.Version](s.handleStoreSubmission), tx...),
+			withdraw: writ.NewCommand("plugins.Withdraw", writ.Func[WithdrawRequest, plugin.Version](s.handleWithdraw),
+				txWith(writ.OnSuccess(func(ctx context.Context, _ WithdrawRequest, v plugin.Version) {
+					s.dropPackage(ctx, v)
+				}))...),
+			reviewSubmission: writ.NewCommand("plugins.ReviewSubmission", writ.Func[ReviewSubmissionRequest, plugin.Version](s.handleReviewSubmission), tx...),
+			suspendPlugin:    writ.NewCommand("plugins.SuspendPlugin", writ.Func[SuspendPluginRequest, plugin.Plugin](s.handleSuspendPlugin), tx...),
+			report:           writ.NewCommand("plugins.Report", writ.Func[ReportRequest, struct{}](s.handleReport), tx...),
+			resolveReport:    writ.NewCommand("plugins.ResolveReport", writ.Func[ResolveReportRequest, plugin.Report](s.handleResolveReport), tx...),
 
 			// Installs, credentials & OAuth.
 			install: writ.NewCommand("plugins.Install", writ.Func[InstallRequest, *plugin.Install](s.handleInstall), tx...),

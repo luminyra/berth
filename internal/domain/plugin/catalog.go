@@ -13,6 +13,8 @@ const (
 	Pending  Review = "pending"
 	Approved Review = "approved"
 	Rejected Review = "rejected"
+	// Withdrawn versions were taken back by their publisher while pending.
+	Withdrawn Review = "withdrawn"
 )
 
 // Plugin is an entry of the market.
@@ -28,6 +30,28 @@ type Plugin struct {
 	// Latest is the newest approved version, empty when none is.
 	Latest   string
 	SourceID string
+	// OwnerApp is the app that a content plugin exists for alone, empty for
+	// a plugin of the platform.
+	OwnerApp string
+	// Publisher is who a content plugin comes from, without its times.
+	Publisher Publisher
+	// HasScripts says whether Latest brings scripts.
+	HasScripts bool
+	// Suspended and SuspendReason are what an admin of the app decided of
+	// the plugin itself; see Stopped.
+	Suspended     bool
+	SuspendReason string
+}
+
+// Stopped reports whether nobody can install or use the plugin, since it or
+// its publisher is suspended.
+func (p *Plugin) Stopped() bool { return p.Suspended || p.Publisher.Suspended }
+
+// As returns the plugin as a version's manifest describes it.
+func (p Plugin) As(m *Manifest) Plugin {
+	p.Name, p.Summary, p.Summaries, p.Icon = m.Name, m.Summary, m.Summaries, m.Icon
+	p.Runtime, p.Kind, p.Package = m.Runtime, m.Kind(), m.Package
+	return p
 }
 
 // Version is one version of a plugin.
@@ -39,6 +63,7 @@ type Version struct {
 	Integrity string
 	// PackageDigest selects immutable package and page blobs. Empty on
 	// remote plugins and hosted versions published before digest storage.
+	// A content version's identifies its files: see FilesDigest.
 	PackageDigest string
 	Review        Review
 	ReviewNote    string
@@ -46,10 +71,21 @@ type Version struct {
 	// HookSecret is the sealed secret that signs the plugin's hooks.
 	HookSecret string
 	CreatedAt  time.Time
+	// ReviewedAt is when an app's admin decided on a content version.
+	ReviewedAt time.Time
+	// OwnerApp, Publisher and Stopped are those of its plugin when the
+	// version was read.
+	OwnerApp  string
+	Publisher Publisher
+	Stopped   bool
 }
 
-// Installable reports whether users may install the version.
-func (v *Version) Installable() bool { return v.Review == Approved }
+// Approved reports whether the review lets users install the version.
+func (v *Version) Approved() bool { return v.Review == Approved }
+
+// Installable reports whether users may install and use the version: it is
+// approved, and neither its plugin nor its publisher is suspended.
+func (v *Version) Installable() bool { return v.Approved() && !v.Stopped }
 
 // Source is a registry berth reads plugins from.
 type Source struct {

@@ -133,13 +133,47 @@ type pluginPO struct {
 	Icon      string                       `db:"icon"`
 	Latest    string                       `db:"latest"`
 	SourceID  string                       `db:"source_id"`
+	ownerPO
+
+	HasScripts    bool   `db:"has_scripts"`
+	SuspendReason string `db:"suspend_reason"`
 }
 
-const pluginColumns = "id, package, name, runtime, kind, summary, summaries, icon, latest, source_id"
+// ownerPO is whose plugin it is, read with the plugin or its versions.
+type ownerPO struct {
+	OwnerApp           string `db:"owner_app_id"`
+	Suspended          bool   `db:"suspended"`
+	PublisherID        string `db:"publisher_id"`
+	PublisherUser      string `db:"publisher_user"`
+	PublisherName      string `db:"publisher_name"`
+	PublisherOfficial  bool   `db:"publisher_official"`
+	PublisherVerified  bool   `db:"publisher_verified"`
+	PublisherSuspended bool   `db:"publisher_suspended"`
+}
+
+func (po ownerPO) publisher() plugin.Publisher {
+	return plugin.Publisher{ID: po.PublisherID, App: po.OwnerApp, User: po.PublisherUser, Name: po.PublisherName,
+		Official: po.PublisherOfficial, Verified: po.PublisherVerified, Suspended: po.PublisherSuspended}
+}
+
+// What a plugin is saved with. Its owner, publisher and suspension are set
+// apart, so that writing a listing cannot change them.
+const pluginFields = "id, package, name, runtime, kind, summary, summaries, icon, latest, source_id, has_scripts"
+
+const (
+	ownerColumns = `p.owner_app_id, p.suspended, COALESCE(b.id, '') AS publisher_id, COALESCE(b.user_id, '') AS publisher_user,
+		COALESCE(b.name, '') AS publisher_name, COALESCE(b.official, false) AS publisher_official,
+		COALESCE(b.verified, false) AS publisher_verified, COALESCE(b.suspended, false) AS publisher_suspended`
+	pluginColumns = `p.id, p.package, p.name, p.runtime, p.kind, p.summary, p.summaries, p.icon, p.latest, p.source_id, p.has_scripts,
+		p.suspend_reason, ` + ownerColumns
+	pluginTables = " FROM plugins p LEFT JOIN publishers b ON b.id = p.publisher_id "
+	selectPlugin = "SELECT " + pluginColumns + pluginTables
+)
 
 func (po pluginPO) domain() plugin.Plugin {
 	return plugin.Plugin{ID: po.ID, Package: po.Package, Name: po.Name, Runtime: plugin.Runtime(po.Runtime), Kind: po.Kind,
-		Summary: po.Summary, Summaries: po.Summaries.V, Icon: po.Icon, Latest: po.Latest, SourceID: po.SourceID}
+		Summary: po.Summary, Summaries: po.Summaries.V, Icon: po.Icon, Latest: po.Latest, SourceID: po.SourceID,
+		OwnerApp: po.OwnerApp, Publisher: po.publisher(), HasScripts: po.HasScripts, Suspended: po.Suspended, SuspendReason: po.SuspendReason}
 }
 
 func (s *Store) SavePlugin(ctx context.Context, p plugin.Plugin) error {
@@ -147,21 +181,26 @@ func (s *Store) SavePlugin(ctx context.Context, p plugin.Plugin) error {
 	if summaries == nil {
 		summaries = map[string]string{}
 	}
-	_, err := s.db.Exec(ctx, `INSERT INTO plugins (`+pluginColumns+`) VALUES (@id, @package, @name, @runtime, @kind, @summary, @summaries, @icon, @latest, @source)
+	_, err := s.db.Exec(ctx, `INSERT INTO plugins (`+pluginFields+`) VALUES (@id, @package, @name, @runtime, @kind, @summary, @summaries, @icon, @latest, @source, @scripts)
 		ON CONFLICT (id) DO UPDATE SET package = EXCLUDED.package, name = EXCLUDED.name, runtime = EXCLUDED.runtime, kind = EXCLUDED.kind,
-		summary = EXCLUDED.summary, summaries = EXCLUDED.summaries, icon = EXCLUDED.icon, latest = EXCLUDED.latest, source_id = EXCLUDED.source_id`,
+		summary = EXCLUDED.summary, summaries = EXCLUDED.summaries, icon = EXCLUDED.icon, latest = EXCLUDED.latest, source_id = EXCLUDED.source_id,
+		has_scripts = EXCLUDED.has_scripts`,
 		cask.Args{"id": p.ID, "package": p.Package, "name": p.Name, "runtime": string(p.Runtime), "kind": p.Kind, "summary": p.Summary,
-			"summaries": cask.JSON[map[string]string]{V: summaries}, "icon": p.Icon, "latest": p.Latest, "source": p.SourceID})
+			"summaries": cask.JSON[map[string]string]{V: summaries}, "icon": p.Icon, "latest": p.Latest, "source": p.SourceID, "scripts": p.HasScripts})
 	return err
 }
 
 func (s *Store) Plugin(ctx context.Context, id string) (plugin.Plugin, error) {
-	po, err := s.db.Get[pluginPO](ctx, "SELECT "+pluginColumns+" FROM plugins WHERE id = @id", cask.Args{"id": id})
+	return s.plugin(ctx, "WHERE p.id = @id", cask.Args{"id": id})
+}
+
+func (s *Store) plugin(ctx context.Context, where string, args cask.Args) (plugin.Plugin, error) {
+	po, err := s.db.Get[pluginPO](ctx, selectPlugin+where, args)
 	return po.domain(), notFound(err)
 }
 
-func (s *Store) Plugins(ctx context.Context) ([]plugin.Plugin, error) {
-	pos, err := s.db.List[pluginPO](ctx, "SELECT "+pluginColumns+" FROM plugins ORDER BY id")
+func (s *Store) plugins(ctx context.Context, where string, args cask.Args) ([]plugin.Plugin, error) {
+	pos, err := s.db.List[pluginPO](ctx, selectPlugin+where, args)
 	out := make([]plugin.Plugin, len(pos))
 	for i, po := range pos {
 		out[i] = po.domain()
@@ -169,24 +208,56 @@ func (s *Store) Plugins(ctx context.Context) ([]plugin.Plugin, error) {
 	return out, err
 }
 
-type versionPO struct {
-	PluginID      string                     `db:"plugin_id"`
-	Version       string                     `db:"version"`
-	Integrity     string                     `db:"integrity"`
-	PackageDigest string                     `db:"package_digest"`
-	Review        string                     `db:"review"`
-	ReviewNote    string                     `db:"review_note"`
-	Manifest      cask.JSON[plugin.Manifest] `db:"manifest"`
-	HookSecret    string                     `db:"hook_secret"`
-	CreatedAt     time.Time                  `db:"created_at"`
+func (s *Store) Plugins(ctx context.Context) ([]plugin.Plugin, error) {
+	return s.plugins(ctx, "WHERE p.owner_app_id = @app ORDER BY p.id", cask.Args{"app": ""})
 }
 
-const versionColumns = "plugin_id, version, integrity, package_digest, review, review_note, manifest, hook_secret, created_at"
+type versionPO struct {
+	versionStatePO
+
+	Manifest   cask.JSON[plugin.Manifest] `db:"manifest"`
+	HookSecret string                     `db:"hook_secret"`
+}
+
+// versionStatePO is a version without its manifest, which can be large.
+type versionStatePO struct {
+	PluginID      string       `db:"plugin_id"`
+	Version       string       `db:"version"`
+	Integrity     string       `db:"integrity"`
+	PackageDigest string       `db:"package_digest"`
+	Review        string       `db:"review"`
+	ReviewNote    string       `db:"review_note"`
+	CreatedAt     time.Time    `db:"created_at"`
+	ReviewedAt    sql.NullTime `db:"reviewed_at"`
+	ownerPO
+}
+
+const (
+	versionFields = "plugin_id, version, integrity, package_digest, review, review_note, manifest, hook_secret, created_at"
+	versionState  = `v.plugin_id, v.version, v.integrity, v.package_digest, v.review, v.review_note, v.created_at, v.reviewed_at, ` + ownerColumns
+	versionTables = " FROM versions v JOIN plugins p ON p.id = v.plugin_id LEFT JOIN publishers b ON b.id = p.publisher_id "
+	selectVersion = "SELECT v.manifest, v.hook_secret, " + versionState + versionTables
+)
 
 func (po versionPO) domain() plugin.Version {
-	m := po.Manifest.V
+	m, v := po.Manifest.V, po.versionStatePO.domain()
+	v.Manifest, v.HookSecret = &m, po.HookSecret
+	return v
+}
+
+func (po versionStatePO) domain() plugin.Version {
 	return plugin.Version{PluginID: po.PluginID, Version: po.Version, Integrity: po.Integrity, PackageDigest: po.PackageDigest, Review: plugin.Review(po.Review),
-		ReviewNote: po.ReviewNote, Manifest: &m, HookSecret: po.HookSecret, CreatedAt: po.CreatedAt.UTC()}
+		ReviewNote: po.ReviewNote, CreatedAt: po.CreatedAt.UTC(), ReviewedAt: timeOf(po.ReviewedAt),
+		OwnerApp: po.OwnerApp, Publisher: po.publisher(), Stopped: po.Suspended || po.PublisherSuspended}
+}
+
+func (s *Store) versions(ctx context.Context, where string, args cask.Args) ([]plugin.Version, error) {
+	pos, err := s.db.List[versionPO](ctx, selectVersion+where, args)
+	out := make([]plugin.Version, len(pos))
+	for i, po := range pos {
+		out[i] = po.domain()
+	}
+	return out, err
 }
 
 func (s *Store) AddVersion(ctx context.Context, v plugin.Version) error {
@@ -194,7 +265,7 @@ func (s *Store) AddVersion(ctx context.Context, v plugin.Version) error {
 		cask.Args{"id": v.PluginID, "name": v.Manifest.Name, "runtime": string(v.Manifest.Runtime)}); err != nil {
 		return err
 	}
-	_, err := s.db.Exec(ctx, `INSERT INTO versions (`+versionColumns+`) VALUES (@plugin, @version, @integrity, @digest, @review, @note, @manifest, @secret, @created)`,
+	_, err := s.db.Exec(ctx, `INSERT INTO versions (`+versionFields+`) VALUES (@plugin, @version, @integrity, @digest, @review, @note, @manifest, @secret, @created)`,
 		cask.Args{"plugin": v.PluginID, "version": v.Version, "integrity": v.Integrity, "digest": v.PackageDigest, "review": string(v.Review), "note": v.ReviewNote,
 			"manifest": cask.JSON[plugin.Manifest]{V: *v.Manifest}, "secret": v.HookSecret, "created": v.CreatedAt})
 	if errors.Is(err, cask.ErrConflict) {
@@ -204,7 +275,7 @@ func (s *Store) AddVersion(ctx context.Context, v plugin.Version) error {
 }
 
 func (s *Store) Version(ctx context.Context, pluginID, version string) (plugin.Version, error) {
-	po, err := s.db.Get[versionPO](ctx, "SELECT "+versionColumns+" FROM versions WHERE plugin_id = @plugin AND version = @version",
+	po, err := s.db.Get[versionPO](ctx, selectVersion+"WHERE v.plugin_id = @plugin AND v.version = @version",
 		cask.Args{"plugin": pluginID, "version": version})
 	if err != nil {
 		return plugin.Version{}, notFound(err)
@@ -213,13 +284,7 @@ func (s *Store) Version(ctx context.Context, pluginID, version string) (plugin.V
 }
 
 func (s *Store) Versions(ctx context.Context, pluginID string) ([]plugin.Version, error) {
-	pos, err := s.db.List[versionPO](ctx, "SELECT "+versionColumns+" FROM versions WHERE plugin_id = @plugin ORDER BY created_at DESC, version DESC",
-		cask.Args{"plugin": pluginID})
-	out := make([]plugin.Version, len(pos))
-	for i, po := range pos {
-		out[i] = po.domain()
-	}
-	return out, err
+	return s.versions(ctx, "WHERE v.plugin_id = @plugin ORDER BY v.created_at DESC, v.version DESC", cask.Args{"plugin": pluginID})
 }
 
 func (s *Store) InstalledVersions(ctx context.Context, installs []*plugin.Install) ([]plugin.Version, error) {
@@ -231,13 +296,8 @@ func (s *Store) InstalledVersions(ctx context.Context, installs []*plugin.Instal
 	for i, in := range installs {
 		refs[i] = ref{in.PluginID, in.Version}
 	}
-	pos, err := s.db.List[versionPO](ctx, "SELECT "+versionColumns+` FROM versions WHERE (plugin_id, version) IN
+	return s.versions(ctx, `WHERE (v.plugin_id, v.version) IN
 		(SELECT plugin_id, version FROM jsonb_to_recordset(@refs) AS r (plugin_id TEXT, version TEXT))`, cask.Args{"refs": cask.JSON[[]ref]{V: refs}})
-	out := make([]plugin.Version, len(pos))
-	for i, po := range pos {
-		out[i] = po.domain()
-	}
-	return out, err
 }
 
 func (s *Store) SetReview(ctx context.Context, pluginID, version string, review plugin.Review, note string) error {

@@ -21,6 +21,9 @@ const (
 	Hosted Runtime = "hosted"
 	// Remote plugins are MCP servers that berth calls for the user.
 	Remote Runtime = "remote"
+	// Content plugins are instructions, reference files and scripts that
+	// agents read. They have no tools, and berth runs nothing of them.
+	ContentOnly Runtime = "content"
 )
 
 // Manifest is what one version of a plugin gives and needs, as berth reads
@@ -61,6 +64,11 @@ type Manifest struct {
 	Dependencies bool    `json:"dependencies,omitempty"`
 	Server       *Server `json:"server,omitempty"`
 	Hooks        *Hooks  `json:"hooks,omitempty"`
+	// Description, Files and ReleaseNote are a content version's: what its
+	// SKILL.md says it is for, its files by path, and what is new in it.
+	Description string `json:"description,omitempty"`
+	Files       []File `json:"files,omitempty"`
+	ReleaseNote string `json:"release_note,omitempty"`
 }
 
 // Tool is a tool a version gives.
@@ -192,6 +200,9 @@ func (m *Manifest) NeedsSignIn() bool {
 // Kind keeps the original tool and page categories for existing clients.
 // Event subscriptions are listed separately on the version.
 func (m *Manifest) Kind() string {
+	if m.Runtime == ContentOnly {
+		return "content"
+	}
 	var kinds []string
 	if len(m.Tools) > 0 || m.Runtime == Remote {
 		kinds = append(kinds, "tools")

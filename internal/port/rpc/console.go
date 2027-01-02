@@ -119,7 +119,9 @@ func (a Auth) Console(next http.Handler) http.Handler {
 		k := Key{Name: "ward:" + u.User, ConsoleUser: u.User}
 		scope := OperatorScope
 		switch {
-		case matches(route, "app/plugins", "app/plugins/*", "app/approvals", "app/approvals/*:decide", "app/audit"):
+		case matches(route, "app/plugins", "app/plugins/*", "app/approvals", "app/approvals/*:decide", "app/audit",
+			"app/submissions", "app/submissions/*/versions/*", "app/submissions/*/versions/*/file", "app/official",
+			"app/publishers", "app/publishers/*", "app/content/*:suspend", "app/reports", "app/reports/*:resolve", "app/market"):
 			if !u.Admin {
 				trans.WriteError(w, r, errNotAdmin)
 				return

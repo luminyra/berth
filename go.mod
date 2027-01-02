@@ -4,7 +4,7 @@ go 1.27.0
 
 require (
 	github.com/jackc/pgx/v5 v5.13.0
-	github.com/luminyra/berth/api v0.4.0
+	github.com/luminyra/berth/api v0.4.1-0.20270102104027-eae5a9174ca6
 	github.com/luminyra/cask v0.8.1
 	github.com/luminyra/cask/casktest v0.1.0
 	github.com/luminyra/codec v0.7.1
@@ -33,6 +33,7 @@ require (
 	github.com/luminyra/ward/api v0.12.0
 	github.com/luminyra/ward/sdk/go v0.1.0
 	github.com/luminyra/writ v0.5.0
+	golang.org/x/text v0.45.0
 	google.golang.org/grpc v1.86.0
 	google.golang.org/protobuf v1.36.12
 )
@@ -79,7 +80,6 @@ require (
 	golang.org/x/net v0.64.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/sys v0.51.0 // indirect
-	golang.org/x/text v0.45.0 // indirect
 	google.golang.org/genproto/googleapis/api v0.0.0-20261214173527-5f09e1c32006 // indirect
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20261208174415-ec42e8b014cb // indirect
 )

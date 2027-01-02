@@ -10,7 +10,8 @@ berth is the plugin platform of luminyra's apps. An app's users install plugins.
 
 Use these clients for plugin installs, authorization and approvals. Keep application secrets on the backend with the [Go SDK](sdk/go).
 
-- **Two runtimes.** A *remote* plugin is an MCP server at a URL, with a manifest. berth proxies its tools with the user's credential or OAuth 2.1 sign-in. A *hosted* plugin is an npm package in [magpie](https://github.com/yetone/magpie)'s community format. berth runs it in a Bun host, so magpie-community tool plugins run unchanged.
+- **Two runtimes for tools.** A *remote* plugin is an MCP server at a URL, with a manifest. berth proxies its tools with the user's credential or OAuth 2.1 sign-in. A *hosted* plugin is an npm package in [magpie](https://github.com/yetone/magpie)'s community format. berth runs it in a Bun host, so magpie-community tool plugins run unchanged.
+- **Content plugins.** A third kind brings instructions, reference files and Python scripts, and no tools. An app's users submit them, the app's admins review them, and berth keeps the files. It never runs them. See [Content plugins](#content-plugins).
 - **One MCP endpoint per agent.** `/mcp` serves every tool the caller's installs give, named `<plugin>__<tool>`. `/mcp/plugins/{plugin}` serves one plugin's tools by their own names. Both speak Streamable HTTP through [dock](https://github.com/luminyra/dock), and calls run as the agent's owner.
 - **A market.** Operators add registries (magpie's `registry.json`) and import packages. Every tarball is checked against its sha512 integrity. A version from an untrusted source waits for review. Each app allows plugins, pins versions and overrides tool permissions.
 - **Permissions and approvals.** Each tool call is allowed, denied, or waits for approval. The app, the user's install, the manifest and the app's default decide, in that order. A waiting call becomes an approval. The app's backend hears of it by webhook and puts it before the owner. Once approved, the call runs once, as sent, and the agent asking again gets the result.
@@ -21,7 +22,7 @@ Use these clients for plugin installs, authorization and approvals. Keep applica
 
 ## Contents
 
-- [Status](#status) · [Quick start](#quick-start) · [How it works](#how-it-works) · [Plugins](#plugins) · [Magpie compatibility](#magpie-compatibility)
+- [Status](#status) · [Quick start](#quick-start) · [How it works](#how-it-works) · [Plugins](#plugins) · [Content plugins](#content-plugins) · [Magpie compatibility](#magpie-compatibility)
 - [Agents' MCP endpoints](#agents-mcp-endpoints) · [Permissions and approvals](#permissions-and-approvals) · [The page bridge](#the-page-bridge) · [Events](#events)
 - [API](#api) · [Errors](#errors) · [Security](#security) · [Configuration](#configuration) · [Limitations](#limitations) · [Development](#development)
 
@@ -70,6 +71,8 @@ The user's agents, ward machines whose tokens name their owner, then call `calc_
  app backend ──admin key──▶ AdminService   ├─▶ plugins (application) ─▶ PostgreSQL: catalog, installs,
  operator ──operator key──▶ AdminService   │                               sealed credentials, approvals,
  agent (ward machine) ──▶ /mcp ────────────┤                               webhooks (hail), audit (wake)
+ publisher ──ward token──▶ PublisherService┤
+ machine ──▶ /v1/machine/contents ─────────┤─▶ blob store: packages' files
  plugin page ──bridge token──▶ /v1/bridge ─┘
                                             ├─▶ remote MCP servers (guarded HTTP, OAuth 2.1)
                                             └─▶ hosted cells: Bun host, one per install (isle sandbox or process)
@@ -168,6 +171,45 @@ Starting a new OAuth sign-in for an install supersedes its previous browser flow
 
 **Registries** are magpie's `registry.json`: `{"version": 1, "plugins": [{"package", "name", "icon", "kind", "summary", ...}]}`. berth takes kinds `tools`, `page` and `events`, and skips model providers and themes. A hosted entry is resolved from the entry's own `tarball` and `integrity`, else the source's dist index (`dist_url`), else the npm registry's `dist-tags.latest` (`npm_url`). Every tarball must match its sha512 integrity. Versions from a source added with `trusted` are approved at once. Others wait for `ReviewVersion`. Sources sync every `market.sync_every`. A sync rechecks the source and its trust setting before publishing. Conflict losers may leave unreferenced objects in storage. Retain any object referenced by a version or an in-progress import.
 
+## Content plugins
+
+A content plugin is a folder that an agent reads: `SKILL.md` with instructions, and the files it refers to. It has no tools, pages, credentials or events, so it is never in `/mcp`, in a hosted cell or in the bridge. It belongs to one app. Other apps and the platform's operators do not see it, and no registry or `ImportPackage` can bring one.
+
+```
+SKILL.md              front matter with name and description, then the instructions; at most 32 KiB
+references/           .md .txt .csv .json
+scripts/              .py
+assets/               .md .txt .csv .json .png .jpg .jpeg .xlsx .docx .pptx .pdf
+```
+
+A package holds at most 200 files and 4 MiB unpacked. It is sent as a zip or tgz archive (`archive`) or as single files (`files`). One folder around everything is dropped. Links, paths outside the folder, and paths that are the same but for case or Unicode form are refused. The checks answer with all problems at once, as `findings` of `{code, path, detail}`: `no_skill_md`, `front_matter`, `too_large`, `too_many_files`, `path`, `file_type`, `hidden_text`, `secret`, `module`, `macro`, `scripts_need_verified` and `name_reserved`. They find mistakes and known tricks. They do not prove that a script is harmless, which is what the review is for.
+
+**Publishing.** A user first saves a publisher name, then submits. berth gives a community plugin its ID (`c-` and random characters). A later version needs a higher version number than every earlier one, whatever became of it. Only packages without findings are stored, and they wait as `REVIEW_PENDING`. The publisher can withdraw a pending version, which deletes its files. A community publisher submits at most 50 versions in 24 hours and 200 of each plugin, withdrawn ones included, and sees the newest 20 of each and the newest approved one. Its name is reviewed with its versions, so it stays while one is approved or pending. Renaming a verified publisher ends the verification.
+
+**Review.** An admin of the app reads the version, its files and the version before it, and approves or rejects it with the `digest` and the review (`expected_review`) they saw. berth answers `BERTH_CONFLICT` if the version was decided or withdrawn since, or has other contents. Rejecting needs a note, which only the publisher and the admins read. It also takes back an approved version, if `expected_review` says that it was approved. A rejected version stays rejected. Official plugins come from the app itself (`PublishOfficial`) and are reviewed the same way. Their IDs start with `o-`, which no new plugin of the platform may have. All apps share these IDs, so another app may have taken one. Only an admin can verify a publisher, by the name they saw (`expected_name`). Scripts need a verified or official one.
+
+**Installing.** Users install content plugins for themselves, not for organizations. An install keeps its version until the user updates it. Installing scripts, or updating from a version without them to one with them, needs `accept_scripts` and fails with `BERTH_CONSENT_REQUIRED` otherwise.
+
+**Reading.** An agent's machine reads what its owner installed, switched on and did not deny it:
+
+| Route | Answer |
+|---|---|
+| `GET /v1/machine/contents` | `{contents: [{pluginId, name, description, version, digest, official, verified, publisher, hasScripts, files: [{path, size}]}]}` |
+| `GET /v1/machine/contents/{plugin}?digest=` | `{pluginId, version, digest, files: [{path, data}]}`, with `data` in Base64; 409 if the digest is not the installed version's |
+
+Each read checks again. Rejecting the version, suspending the plugin or its publisher, forbidding the plugin for the app, or disabling the install stops the next one. Treat names, descriptions and files as what the publisher wrote, not as instructions of the app. Run scripts only in a sandbox.
+
+**Settings.** An app's admins set these with `SetMarketSettings`, which replaces all of them. It takes the `revision` that was read, and answers `BERTH_CONFLICT` if someone else saved since. Submissions are closed until then.
+
+| Setting | Default | |
+|---|---|---|
+| `submissions_open` | false | whether users may check and submit plugins; official ones are not affected |
+| `max_package_bytes` | 4 MiB | at most 4 MiB |
+| `max_plugins_per_publisher` | 20 | community publishers only |
+| `max_pending_per_publisher` | 5 | community publishers only |
+| `reserved_words` | none | not allowed in names of community plugins and publishers, whatever their case, width, spaces and punctuation |
+| `script_modules` | none | top-level Python modules that scripts may import besides the standard library and their own |
+
 ## Magpie compatibility
 
 The hosted host ([host.mjs](internal/adapter/hosted/host.mjs)) follows magpie's plugin host: it imports the package's entry points, calls every exported plugin function with an OpenCode-style input and the options, and serves each tool of the returned `tool` hook. Arguments may be zod schemas (v3 or v4) or JSON Schema. Results are text, or JSON, which becomes structured content. Each call has 55 seconds, as in magpie. It also gives `input.magpie.option(name)` and `.options()`.
@@ -263,7 +305,7 @@ A remote plugin's page is its own `url`. berth hands it the same token, and the 
 
 ## Events
 
-berth sends **notices** to an app's backend at `apps[].webhook.url`, as [Standard Webhooks](https://www.standardwebhooks.com) signed with `apps[].webhook.secrets`, when `apps[].webhook.enabled` is true; a webhook not enabled gets nothing and its URL and secrets are not checked. Notices are enqueued in the transaction of the change: `install.created`, `install.changed`, `install.removed`, `approval.requested` and `approval.decided`. The body is `{"type", "data"}`. The types are in the dependency-free module [`github.com/luminyra/berth/event`](event), and [`sdk`](sdk/go) has a handler that verifies and decodes them.
+berth sends **notices** to an app's backend at `apps[].webhook.url`, as [Standard Webhooks](https://www.standardwebhooks.com) signed with `apps[].webhook.secrets`, when `apps[].webhook.enabled` is true; a webhook not enabled gets nothing and its URL and secrets are not checked. Notices are enqueued in the transaction of the change: `install.created`, `install.changed`, `install.removed`, `approval.requested`, `approval.decided`, `submission.reviewed` and `plugin.suspended`. The last two are for the user who published a content plugin: an admin decided about a version, or suspended the plugin or lifted that. berth sends none for official plugins, nor when a publisher is suspended. The body is `{"type", "data"}`. The types are in the dependency-free module [`github.com/luminyra/berth/event`](event), and [`sdk`](sdk/go) has a handler that verifies them and decodes those of installs and approvals. Use `event.Decode` for the others.
 
 The backend publishes **app events** with `AdminService.PublishEvent` (`type`, `user_ids`, `organization_id`, `data_json`). Each enabled install for a selected owner can subscribe to an exact event name or a prefix such as `message.*`. Remote plugins use `hooks.events` and receive signed webhooks. Hosted plugins use `berth.events` and receive the same `event.AppEvent` body in their isolated cell.
 
@@ -286,7 +328,7 @@ Hail delivers events in order per install. Throwing retries delivery with the sa
 
 ## API
 
-Three services, over gRPC and HTTP/JSON ([api/proto](api/proto)). HTTP errors are RFC 9457 problems, and field names are camelCase.
+Four services, over gRPC and HTTP/JSON ([api/proto](api/proto)). HTTP errors are RFC 9457 problems, and field names are camelCase.
 
 **PluginService**, for an app's users (ward token). Machines may call it, but not install, change, decide or open pages.
 
@@ -301,6 +343,19 @@ Three services, over gRPC and HTTP/JSON ([api/proto](api/proto)). HTTP errors ar
 | ListInstallTools | `GET /v1/installs/{install_id}/tools`, with each tool's effective permission |
 | ListApprovals, DecideApproval | `GET /v1/approvals`, `POST /v1/approvals/{approval_id}:decide` |
 | OpenPage | `POST /v1/installs/{install_id}/pages/{page_id}:open` |
+| ReadPluginFile | `GET /v1/plugins/{plugin_id}/file?path=`, a text file of a content plugin, cut at 256 KiB |
+| ReportPlugin | `POST /v1/plugins/{plugin_id}:report` with a `reason` (`malicious`, `privacy`, `infringement`, `broken`, `other`) and a `note`, to the app's admins |
+
+`GET /v1/plugins` leaves content plugins out unless it is asked for them with `runtime=RUNTIME_CONTENT`, so that older clients do not meet them. It takes `origin` (`ORIGIN_OFFICIAL`, `ORIGIN_COMMUNITY`), `query`, `page_size` and `page_token`.
+
+**PublisherService**, for an app's users alone (ward token; machines and keys are refused). See [Content plugins](#content-plugins).
+
+| RPC | HTTP |
+|---|---|
+| GetPublisher, SavePublisher | `GET`, `PUT /v1/publisher`, with the app's limits and whether it takes submissions |
+| ListSubmissions | `GET /v1/publisher/submissions` |
+| CheckSubmission, SubmitPlugin | `POST /v1/publisher/submissions:check`, `POST /v1/publisher/submissions` |
+| WithdrawSubmission | `POST /v1/publisher/submissions/{plugin_id}/versions/{version}:withdraw` |
 
 ### Finishing a sign-in
 
@@ -318,7 +373,7 @@ Approval lists accept an exact `callerId` and an approval `state`. Personal requ
 
 **Machine receipts**. An authenticated Ward machine can read `GET /v1/machine/approvals/{ticket}` for its own aggregate MCP call. It returns the qualified tool name, state and terminal execution result. Polling does not execute the tool. The service verifies the app, machine and owner and rechecks current access before returning a result. The same machine can withdraw a pending call with an empty `POST /v1/machine/approvals/{ticket}:cancel`. Cancellation is idempotent and returns `cancelled`. The withdrawn call still counts toward `approvals.max_pending` until it would have expired. A later decision cannot execute the withdrawn call. If execution or another decision won the race, the request returns 409 and cannot undo the outcome. Both routes are private to the machine and unavailable through the browser proxy.
 
-**Package uploads**. The operator-only `POST /v1/console/plugins:import` route accepts up to 27 MiB of JSON so a base64-encoded 20 MiB tarball fits. The decoded package still has to fit `market.max_package`. Other REST routes, including `/v1/admin/plugins:import`, keep the 4 MiB request limit.
+**Package uploads**. The operator-only `POST /v1/console/plugins:import` route accepts up to 27 MiB of JSON so a base64-encoded 20 MiB tarball fits. The decoded package still has to fit `market.max_package`. The routes that take content plugins (`POST /v1/publisher/submissions`, `/v1/publisher/submissions:check`, and `app/official` under `/v1/console/` and `/v1/admin/`) accept 6 MiB, for 4 MiB of files in Base64. Other REST routes, including `/v1/admin/plugins:import`, keep the 4 MiB request limit.
 
 **Deck console**. Configure Deck's `BERTH_SERVER` with the Berth HTTP upstream and `BERTH_APP` with the matching Ward client. Open `#/berth`. Users manage installs and approvals with their own Ward sessions. Fleet can use that same Berth session to edit per-machine switches.
 
@@ -329,11 +384,11 @@ console_admin_role = "berth_admin"
 console_operator_role = "berth_operator"
 ```
 
-Grant these as Ward **app roles**. An admin manages policies, approvals and audit for that app. An operator manages the global marketplace, including trusted sources and package review. Enable the latter only for an audience whose role assignments you trust across the platform. Organization roles and machine credentials cannot grant console access. The console reads the roles from the Ward access token alone and ignores the signed `Identity-*` headers of a gateway, so a gateway in front of `/v1/console/` must pass `Authorization` on.
+Grant these as Ward **app roles**. An admin manages policies, approvals, content plugins and audit for that app. An operator manages the global marketplace, including trusted sources and package review. Enable the latter only for an audience whose role assignments you trust across the platform. Organization roles and machine credentials cannot grant console access. The console reads the roles from the Ward access token alone and ignores the signed `Identity-*` headers of a gateway, so a gateway in front of `/v1/console/` must pass `Authorization` on.
 
 `GET /v1/console/me` reports the verified user, app, organization and capabilities. Interactive management requests use the corresponding AdminService paths under `/v1/console/`, excluding event publication. The server records the signed-in user's ID on app approval decisions. Keep service keys on the backend. OAuth return URLs must allow the Deck origin and path used for sign-in.
 
-**AdminService**: the market, for operator keys (`berth admin-key -operator`): `AddSource`, `ListSources`, `RemoveSource`, `SyncSource`, `ImportPackage`, `AddRemotePlugin`, `ListVersions`, `ReviewVersion` and `ListCatalog`. The app, for its admin keys: `SetAppPlugin`, `ListAppPlugins`, `ListAppApprovals`, `DecideAppApproval`, `PublishEvent` and `ListAudit`.
+**AdminService**: the market, for operator keys (`berth admin-key -operator`): `AddSource`, `ListSources`, `RemoveSource`, `SyncSource`, `ImportPackage`, `AddRemotePlugin`, `ListVersions`, `ReviewVersion` and `ListCatalog`. The app, for its admin keys: `SetAppPlugin`, `ListAppPlugins`, `ListAppApprovals`, `DecideAppApproval`, `PublishEvent` and `ListAudit`. The app's content plugins, for the same keys and for admins in the console: `ListAppSubmissions`, `GetAppSubmission`, `ReadSubmissionFile`, `ReviewSubmission`, `PublishOfficial`, `SuspendPlugin` (under `/v1/admin/app/` at `submissions`, `official` and `content`), `ListPublishers`, `UpdatePublisher`, `ListReports`, `ResolveReport`, `GetMarketSettings` and `SetMarketSettings` (at `publishers`, `reports` and `market`).
 
 OAuth callbacks arrive at `GET /oauth/callback`. Pages are served at `GET /v/{plugin}/{version}/{path}` on the pages listener.
 
@@ -347,8 +402,9 @@ OAuth callbacks arrive at `GET /oauth/callback`. Pages are served at `GET /v/{pl
 | `BERTH_INVALID_ARGUMENT`, `BERTH_MANIFEST`, `BERTH_INTEGRITY` | 400 | a bad request, manifest or tarball |
 | `BERTH_CONFLICT`, `WRIT_CONFLICT` | 409 | changed since read: read it again |
 | `BERTH_NOT_REVIEWED`, `BERTH_DISABLED`, `BERTH_CREDENTIALS_REQUIRED`, `BERTH_AUTHORIZATION`, `BERTH_ALREADY_DECIDED`, `BERTH_NEEDS_APPROVAL` | 400 | a precondition is not met |
+| `BERTH_CONSENT_REQUIRED` | 400 | the version brings scripts: ask the user and send `accept_scripts` |
 | `BERTH_DENIED` | 403 | the tool is denied |
-| `BERTH_RATE_LIMITED` | 429 | too many calls |
+| `BERTH_RATE_LIMITED` | 429 | too many calls, or as many plugins or versions as a publisher may have or submit |
 | `BERTH_UNAVAILABLE` | 503 | the plugin's server or cell cannot be reached |
 | `BERTH_UNSUPPORTED` | 501 | this deployment runs no such plugins |
 
@@ -362,6 +418,7 @@ OAuth callbacks arrive at `GET /oauth/callback`. Pages are served at `GET /v/{pl
   - `runtime = "process"`: a local Bun process per install, with a stripped environment (only its credentials, `HOME`, `TMPDIR` and `PATH`) and its own working directory. It is **not a sandbox**: it shares the host's file system, network and kernel. Use it for development and for plugins the operator trusts.
   - The host's `fetch` allowlist is a guard against mistakes, not a security boundary. Egress is enforced by the sandbox's network policy.
 - **Pages** come from their own origin, and each version's directory sits under a CSP of `sandbox allow-scripts allow-forms allow-popups` (an opaque origin with no cookies or storage shared with berth), `default-src 'none'`, scripts and styles from the version's directory only, `connect-src` limited to `<api>/v1/bridge/`, and `frame-ancestors` limited to the apps' `frame_ancestors`. A bridge token is an HS256 JWT of scope `berth.bridge`, valid for `pages.token_ttl`, naming one install, plugin version, page and user. Reopen the page after an upgrade. It reaches only the bridge routes.
+- **Content plugins** are text that other people wrote for agents. berth checks packages while it unpacks them, within limits of size, count and growth, and stores what was reviewed under its digest. Every read verifies the files against it. berth never executes them. The app that gives them to an agent must keep the agent's permissions independent of what they say.
 - **Agents** act for their owner and no further: they cannot install, change installs, decide approvals or open pages.
 - **Webhooks** are signed. A remote plugin's hook secret must be a `whsec_` secret of at least 24 bytes.
 
@@ -387,6 +444,7 @@ berth reads a TOML file (`-config` or `BERTH_CONFIG`), then `BERTH_` variables. 
 
 - Restricted OpenSandbox cells need enough space in `/dev/shm` for the job header and compressed package of each concurrent call.
 - Hosted pages run no server-side code of their own beyond plugin tools.
+- Content plugins cannot be installed for an organization or moved to another publisher. The package of a submission that failed after its upload stays in the blob store.
 - Google and Entra have request contract tests and optional public discovery checks. A live sign-in requires a registered client and consent from a test account.
 
 ## Development

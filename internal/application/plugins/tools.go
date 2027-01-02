@@ -54,30 +54,17 @@ func (s *Service) served(ctx context.Context, app string, installs []*plugin.Ins
 	for i, in := range installs {
 		ids[i] = in.PluginID
 	}
-	decided, err := s.o.Store.AppPlugins(ctx, app, ids...)
+	decisions, versions, err := s.installed(ctx, app, installs, ids)
 	if err != nil {
 		return nil, err
-	}
-	decisions := make(map[string]plugin.AppPlugin, len(decided))
-	for _, a := range decided {
-		decisions[a.PluginID] = a
-	}
-	installed, err := s.o.Store.InstalledVersions(ctx, installs)
-	if err != nil {
-		return nil, err
-	}
-	type key struct{ plugin, version string }
-	versions := make(map[key]plugin.Version, len(installed))
-	for _, v := range installed {
-		versions[key{v.PluginID, v.Version}] = v
 	}
 	out := make([]served, 0, len(installs))
 	for _, in := range installs {
-		a, ok := decisions[in.PluginID]
-		if !policy.allows(a, ok) {
+		a, decided := decisions[in.PluginID]
+		v, ok := versions[versionKey{in.PluginID, in.Version}]
+		if !policy.allows(app, v.OwnerApp, a, decided) {
 			continue
 		}
-		v, ok := versions[key{in.PluginID, in.Version}]
 		if !ok {
 			return nil, errs.Wrap(plugin.ErrNotFound, "version "+in.PluginID+"@"+in.Version)
 		}
@@ -86,6 +73,30 @@ func (s *Service) served(ctx context.Context, app string, installs []*plugin.Ins
 		}
 	}
 	return out, nil
+}
+
+type versionKey struct{ plugin, version string }
+
+// installed reads the app's decisions on the plugins ids, which installs are
+// of, and the versions that installs run.
+func (s *Service) installed(ctx context.Context, app string, installs []*plugin.Install, ids []string) (map[string]plugin.AppPlugin, map[versionKey]plugin.Version, error) {
+	decided, err := s.o.Store.AppPlugins(ctx, app, ids...)
+	if err != nil {
+		return nil, nil, err
+	}
+	decisions := make(map[string]plugin.AppPlugin, len(decided))
+	for _, a := range decided {
+		decisions[a.PluginID] = a
+	}
+	list, err := s.o.Store.InstalledVersions(ctx, installs)
+	if err != nil {
+		return nil, nil, err
+	}
+	versions := make(map[versionKey]plugin.Version, len(list))
+	for _, v := range list {
+		versions[versionKey{v.PluginID, v.Version}] = v
+	}
+	return decisions, versions, nil
 }
 
 // permitted checks an app and a reviewed version before a single-install
@@ -99,10 +110,10 @@ func (s *Service) permitted(ctx context.Context, in *plugin.Install, version str
 	if err != nil {
 		return served{}, err
 	}
-	if !policy.allows(a, ok) {
+	v, err := s.o.Store.Version(ctx, in.PluginID, version)
+	if !policy.allows(in.App, v.OwnerApp, a, ok) {
 		return served{}, plugin.ErrNotAllowed
 	}
-	v, err := s.o.Store.Version(ctx, in.PluginID, version)
 	if err != nil {
 		return served{}, err
 	}
@@ -154,6 +165,9 @@ func (s *Service) entries(ctx context.Context, c Caller, pluginID string) ([]ent
 	var out []entry
 	for _, sv := range servedInstalls {
 		in, v := sv.install, sv.version
+		if v.Manifest.Runtime == plugin.ContentOnly {
+			continue // agents read it; it has no tools
+		}
 		id := in.PluginID
 		tools, err := s.installTools(ctx, c, in, v)
 		if err != nil {

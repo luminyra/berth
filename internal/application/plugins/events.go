@@ -20,6 +20,9 @@ const (
 	NoticeInstallRemoved    = "install.removed"
 	NoticeApprovalRequested = "approval.requested"
 	NoticeApprovalDecided   = "approval.decided"
+
+	NoticeSubmissionReviewed = "submission.reviewed"
+	NoticePluginSuspended    = "plugin.suspended"
 )
 
 // notify tells the apps' backends of domain events, in the transaction of
@@ -43,6 +46,10 @@ func (s *Service) notify(ctx context.Context, events ...writ.Event) error {
 			app, typ = e.App, NoticeApprovalRequested
 		case *plugin.ApprovalDecided:
 			app, typ = e.App, NoticeApprovalDecided
+		case *plugin.SubmissionReviewed:
+			app, typ = e.App, NoticeSubmissionReviewed
+		case *plugin.PluginSuspended:
+			app, typ = e.App, NoticePluginSuspended
 		default:
 			continue
 		}

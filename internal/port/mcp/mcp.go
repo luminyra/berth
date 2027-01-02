@@ -1,6 +1,7 @@
 // Package mcp serves the agents' MCP endpoints over Streamable HTTP: /mcp,
 // with every tool of the caller's installs named plugin__tool, and
-// /mcp/plugins/{plugin}, with one plugin's tools under their own names.
+// /mcp/plugins/{plugin}, with one plugin's tools under their own names. Beside
+// them, under /v1/machine, are the agents' approvals and content plugins.
 // Callers authenticate with ward: a user's access token, or a machine's,
 // such as an AI agent's, which acts for its owner.
 package mcp
@@ -36,6 +37,8 @@ func (h Handler) Routes() map[string]http.Handler {
 	serve := seal.Authenticated(h.Verifier, `Bearer realm="berth"`, http.HandlerFunc(h.serve))
 	receipt := seal.Authenticated(h.Verifier, `Bearer realm="berth"`, http.HandlerFunc(h.receipt))
 	return map[string]http.Handler{
+		"GET /v1/machine/contents":            seal.Authenticated(h.Verifier, `Bearer realm="berth"`, http.HandlerFunc(h.contents)),
+		"GET /v1/machine/contents/{plugin}":   seal.Authenticated(h.Verifier, `Bearer realm="berth"`, http.HandlerFunc(h.content)),
 		"GET /v1/machine/approvals/{ticket}":  receipt,
 		"POST /v1/machine/approvals/{ticket}": receipt,
 		"/mcp":                                serve,
@@ -72,22 +75,33 @@ func (h Handler) serve(w http.ResponseWriter, r *http.Request) {
 	srv.ServeHTTP(w, r)
 }
 
-// receipt reads or withdraws a single ticket without reissuing tools/call. Neither a
-// user's session nor another machine can retrieve the caller's result.
-func (h Handler) receipt(w http.ResponseWriter, r *http.Request) {
+// machine returns the machine that calls, for the routes of machines alone,
+// or answers that there is nothing.
+func (h Handler) machine(w http.ResponseWriter, r *http.Request) (plugins.Caller, bool) {
 	w.Header().Set("Cache-Control", "no-store")
 	id, ok := ward.FromContext(r.Context())
 	if !ok || !id.IsMachine() || !slices.Contains(h.Apps, id.AppID) {
 		http.NotFound(w, r)
-		return
+		return plugins.Caller{}, false
 	}
 	c, err := h.Caller(r.Context(), id)
 	if err != nil || c.Agent != id.UserID || c.App != id.AppID {
 		http.NotFound(w, r)
+		return plugins.Caller{}, false
+	}
+	return c, true
+}
+
+// receipt reads or withdraws a single ticket without reissuing tools/call. Neither a
+// user's session nor another machine can retrieve the caller's result.
+func (h Handler) receipt(w http.ResponseWriter, r *http.Request) {
+	c, ok := h.machine(w, r)
+	if !ok {
 		return
 	}
 	ticket := r.PathValue("ticket")
 	var reply plugins.Receipt
+	var err error
 	if r.Method == http.MethodPost {
 		// Go's ServeMux wildcards occupy a full segment.
 		ticket, ok = strings.CutSuffix(ticket, ":cancel")

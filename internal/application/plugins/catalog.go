@@ -1,6 +1,7 @@
 package plugins
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -412,7 +413,9 @@ func (s *Service) ingest(ctx context.Context, tgz []byte, integrity string, list
 		return existing, plugin.ErrConflict
 	}
 	if p, err := s.o.Store.Plugin(ctx, m.ID); err == nil && (p.Package != m.Package || p.Runtime != plugin.Hosted) {
-		return plugin.Version{}, plugin.BadManifest(fmt.Sprintf("plugin %s is already %s", m.ID, cmpOr(p.Package, "a remote plugin")))
+		return plugin.Version{}, plugin.BadManifest(fmt.Sprintf("plugin %s is already %s", m.ID, cmpOr(p.Package, "a "+string(p.Runtime)+" plugin")))
+	} else if err := platformID(m.ID, err); err != nil {
+		return plugin.Version{}, err
 	}
 	if hasEntry(archive) {
 		if s.o.Inspector == nil {
@@ -459,6 +462,15 @@ func (s *Service) ingest(ctx context.Context, tgz []byte, integrity string, list
 	return v, s.store(ctx, v, src)
 }
 
+// platformID refuses an ID of apps' own plugins for a new one of the platform.
+// found is the error of looking it up: one that has such an ID already goes on.
+func platformID(id string, found error) error {
+	if errors.Is(found, plugin.ErrNotFound) && plugin.OfficialID(id) {
+		return plugin.BadManifest("IDs such as " + id + " are for the apps' own plugins: give it another")
+	}
+	return nil
+}
+
 // store adds the version and updates its plugin's entry in a transaction.
 func (s *Service) store(ctx context.Context, v plugin.Version, src plugin.Source) error {
 	_, err := s.commands().storeVersion.Handle(ctx, storeVersionCmd{version: v, source: src})
@@ -478,13 +490,17 @@ func (s *Service) persistVersion(ctx context.Context, v plugin.Version, src plug
 	if err := s.o.Store.AddVersion(ctx, v); err != nil {
 		return err
 	}
+	// An app may have taken the ID since it was looked up.
+	if p, err := s.o.Store.Plugin(ctx, v.PluginID); err != nil || p.OwnerApp != "" {
+		return cmp.Or(err, plugin.ErrConflict)
+	}
 	return s.refresh(ctx, v.PluginID, v.Manifest, src.ID)
 }
 
 // refresh rewrites a plugin's entry from its newest approved version, or
 // from m when it has none.
 func (s *Service) refresh(ctx context.Context, id string, m *plugin.Manifest, sourceID string) error {
-	versions, err := s.o.Store.Versions(ctx, id)
+	versions, err := s.o.Store.VersionStates(ctx, id)
 	if err != nil {
 		return err
 	}
@@ -496,17 +512,24 @@ func (s *Service) refresh(ctx context.Context, id string, m *plugin.Manifest, so
 	if sourceID != "" {
 		p.SourceID = sourceID
 	}
-	for _, v := range versions {
-		if v.Installable() && (p.Latest == "" || plugin.CompareVersions(v.Version, p.Latest) > 0) {
-			p.Latest, m = v.Version, v.Manifest
+	if v, ok := newest(versions, func(v plugin.Version) bool { return v.Approved() }); ok {
+		p.Latest = v.Version
+	}
+	// The manifest to show is the newest approved one, else m, else any.
+	shown := p.Latest
+	if shown == "" && m == nil && len(versions) > 0 {
+		shown = versions[0].Version
+	}
+	if shown != "" {
+		v, err := s.o.Store.Version(ctx, id, shown)
+		if err != nil {
+			return err
 		}
+		m = v.Manifest
 	}
-	if m == nil && len(versions) > 0 {
-		m = versions[0].Manifest
-	}
+	p.HasScripts = p.Latest != "" && m.HasScripts()
 	if m != nil {
-		p.Package, p.Name, p.Runtime, p.Kind = m.Package, m.Name, m.Runtime, m.Kind()
-		p.Summary, p.Summaries, p.Icon = m.Summary, m.Summaries, m.Icon
+		p = p.As(m)
 	}
 	return s.o.Store.SavePlugin(ctx, p)
 }
@@ -531,7 +554,9 @@ func (s *Service) addRemote(ctx context.Context, id, version string, raw json.Ra
 		return plugin.Version{}, err
 	}
 	if p, err := s.o.Store.Plugin(ctx, m.ID); err == nil && p.Runtime != plugin.Remote {
-		return plugin.Version{}, plugin.BadManifest("plugin " + m.ID + " is a hosted plugin")
+		return plugin.Version{}, plugin.BadManifest("plugin " + m.ID + " is a " + string(p.Runtime) + " plugin")
+	} else if err := platformID(m.ID, err); err != nil {
+		return plugin.Version{}, err
 	}
 	if _, err := s.o.Store.Version(ctx, m.ID, m.Version); err == nil {
 		return plugin.Version{}, plugin.ErrConflict
@@ -557,6 +582,12 @@ func (s *Service) Review(ctx context.Context, id, version string, review plugin.
 }
 
 func (s *Service) handleReview(ctx context.Context, r ReviewVersionRequest) (plugin.Version, error) {
+	// The admins of its app review a plugin that the app owns.
+	if p, err := s.o.Store.Plugin(ctx, r.PluginID); err != nil {
+		return plugin.Version{}, err
+	} else if p.OwnerApp != "" {
+		return plugin.Version{}, errs.Wrap(plugin.ErrForbidden, r.PluginID+" is an app's own plugin", errs.Public.Attr("The admins of its app review that plugin."))
+	}
 	if err := s.o.Store.SetReview(ctx, r.PluginID, r.Version, r.Review, r.Note); err != nil {
 		return plugin.Version{}, err
 	}
@@ -576,15 +607,19 @@ func (s *Service) handleSetAppPlugin(ctx context.Context, r SetAppPluginRequest)
 	if _, err := s.policy(a.App); err != nil {
 		return a, err
 	}
-	if _, err := s.o.Store.Plugin(ctx, a.PluginID); err != nil {
+	p, err := s.o.Store.Plugin(ctx, a.PluginID)
+	if err != nil {
 		return a, err
+	}
+	if p.OwnerApp != "" && p.OwnerApp != a.App {
+		return a, plugin.ErrNotFound
 	}
 	if a.Pinned != "" {
 		v, err := s.o.Store.Version(ctx, a.PluginID, a.Pinned)
 		if err != nil {
 			return a, err
 		}
-		if !v.Installable() {
+		if !v.Approved() {
 			return a, plugin.ErrNotApproved
 		}
 	}

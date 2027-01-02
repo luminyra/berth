@@ -9,6 +9,7 @@ import (
 	"sort"
 
 	"github.com/luminyra/berth/internal/domain/plugin"
+	"github.com/luminyra/errs"
 )
 
 // Pure read queries of Service. None of these mutate state or wrap in
@@ -23,6 +24,15 @@ type InstallInfo struct {
 	Credentials []string
 	// SignedIn reports an OAuth sign-in.
 	SignedIn bool
+	// Plugin is the plugin, even when the app no longer offers it.
+	Plugin plugin.Plugin
+	// Latest is the version that the app offers now, if any.
+	Latest string
+	// Update says that Latest is newer than the install's version, and
+	// UpdateAddsScripts that it has scripts, which that version has not.
+	Update, UpdateAddsScripts bool
+	// Usable says that the install is enabled and its version may be used.
+	Usable bool
 }
 
 // ToolInfo is a tool as an install's owner sees it.
@@ -52,12 +62,16 @@ func (s *Service) Sources(ctx context.Context) ([]plugin.Source, error) {
 	return s.o.Store.Sources(ctx)
 }
 
-// Versions lists a plugin's versions.
+// Versions lists the versions of a plugin of the platform.
 func (s *Service) Versions(ctx context.Context, id string) ([]plugin.Version, error) {
-	return s.o.Store.Versions(ctx, id)
+	list, err := s.o.Store.Versions(ctx, id)
+	if len(list) > 0 && list[0].OwnerApp != "" {
+		return nil, plugin.ErrNotFound
+	}
+	return list, err
 }
 
-// Catalog lists every plugin.
+// Catalog lists every plugin of the platform.
 func (s *Service) Catalog(ctx context.Context) ([]plugin.Plugin, error) {
 	return s.o.Store.Plugins(ctx)
 }
@@ -67,37 +81,30 @@ func (s *Service) AppPlugins(ctx context.Context, app string) ([]plugin.AppPlugi
 	return s.o.Store.AppPlugins(ctx, app)
 }
 
-// allowed reports whether an app's users may install and use a plugin.
-func (s *Service) allowed(ctx context.Context, app, id string) (bool, error) {
-	policy, err := s.policy(app)
-	if err != nil {
-		return false, err
-	}
-	a, ok, err := s.o.Store.AppPlugin(ctx, app, id)
-	if err != nil {
-		return false, err
-	}
-	return policy.allows(a, ok), nil
-}
-
 // offered returns the version of a plugin that the app's users install:
 // the app's pinned one or the newest approved.
 func (s *Service) offered(ctx context.Context, app, id string) (plugin.Plugin, plugin.Version, error) {
-	ok, err := s.allowed(ctx, app, id)
+	policy, err := s.policy(app)
 	if err != nil {
 		return plugin.Plugin{}, plugin.Version{}, err
 	}
-	if !ok {
-		return plugin.Plugin{}, plugin.Version{}, plugin.ErrNotAllowed
+	a, decided, err := s.o.Store.AppPlugin(ctx, app, id)
+	if err != nil {
+		return plugin.Plugin{}, plugin.Version{}, err
 	}
 	p, err := s.o.Store.Plugin(ctx, id)
+	if err == nil && p.OwnerApp != "" && p.OwnerApp != app {
+		// Another app's plugin is one that does not exist.
+		p, err = plugin.Plugin{}, plugin.ErrNotFound
+	}
+	if (err == nil || errors.Is(err, plugin.ErrNotFound)) && !policy.allows(app, p.OwnerApp, a, decided) || p.Stopped() {
+		return plugin.Plugin{}, plugin.Version{}, plugin.ErrNotAllowed
+	}
 	if err != nil {
 		return p, plugin.Version{}, err
 	}
 	version := p.Latest
-	if a, ok, err := s.o.Store.AppPlugin(ctx, app, id); err != nil {
-		return p, plugin.Version{}, err
-	} else if ok && a.Pinned != "" {
+	if a.Pinned != "" {
 		version = a.Pinned
 	}
 	if version == "" {
@@ -111,22 +118,6 @@ func (s *Service) offered(ctx context.Context, app, id string) (plugin.Plugin, p
 		return p, v, plugin.ErrNotApproved
 	}
 	return p, v, nil
-}
-
-// ListPlugins lists the plugins the caller's app offers.
-func (s *Service) ListPlugins(ctx context.Context, c Caller) ([]plugin.Plugin, error) {
-	all, err := s.o.Store.Plugins(ctx)
-	if err != nil {
-		return nil, err
-	}
-	var out []plugin.Plugin
-	for _, p := range all {
-		if _, v, err := s.offered(ctx, c.App, p.ID); err == nil {
-			p.Latest = v.Version
-			out = append(out, p)
-		}
-	}
-	return out, nil
 }
 
 // GetPlugin returns a plugin the app offers and the version installs get.
@@ -180,15 +171,7 @@ func (s *Service) ListInstalls(ctx context.Context, c Caller) ([]InstallInfo, er
 	if err != nil {
 		return nil, err
 	}
-	out := make([]InstallInfo, 0, len(installs))
-	for _, in := range installs {
-		info, err := s.info(ctx, in)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, info)
-	}
-	return out, nil
+	return s.infos(ctx, c.App, installs)
 }
 
 // GetInstall returns one of the caller's installs.
@@ -197,14 +180,76 @@ func (s *Service) GetInstall(ctx context.Context, c Caller, id string) (InstallI
 	if err != nil {
 		return InstallInfo{}, err
 	}
-	return s.info(ctx, in)
-}
-
-func (s *Service) info(ctx context.Context, in *plugin.Install) (InstallInfo, error) {
-	v, err := s.o.Store.Version(ctx, in.PluginID, in.Version)
+	infos, err := s.infos(ctx, c.App, []*plugin.Install{in})
 	if err != nil {
 		return InstallInfo{}, err
 	}
+	return infos[0], nil
+}
+
+// infos describes installs of an app, with their plugins and what the app
+// offers of them now.
+func (s *Service) infos(ctx context.Context, app string, installs []*plugin.Install) ([]InstallInfo, error) {
+	if len(installs) == 0 {
+		return nil, nil
+	}
+	policy, err := s.policy(app)
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]string, len(installs))
+	for i, in := range installs {
+		ids[i] = in.PluginID
+	}
+	decisions, versions, err := s.installed(ctx, app, installs, ids)
+	if err != nil {
+		return nil, err
+	}
+	list, err := s.o.Store.PluginsByID(ctx, ids...)
+	if err != nil {
+		return nil, err
+	}
+	plugins := make(map[string]plugin.Plugin, len(list))
+	for _, p := range list {
+		plugins[p.ID] = p
+	}
+	out := make([]InstallInfo, len(installs))
+	for i, in := range installs {
+		v, ok := versions[versionKey{in.PluginID, in.Version}]
+		if !ok {
+			return nil, errs.Wrap(plugin.ErrNotFound, "version "+in.PluginID+"@"+in.Version)
+		}
+		info, err := s.info(ctx, in, v)
+		if err != nil {
+			return nil, err
+		}
+		info.Plugin = plugins[in.PluginID]
+		if info.Plugin.Latest == "" {
+			// Without an approved version, its entry may describe one that
+			// was not reviewed.
+			info.Plugin = info.Plugin.As(v.Manifest)
+		}
+		a, decided := decisions[in.PluginID]
+		if policy.allows(app, v.OwnerApp, a, decided) && !v.Stopped {
+			info.Usable = in.Enabled && v.Approved()
+			offer := v
+			if latest := cmpOr(a.Pinned, info.Plugin.Latest); latest != "" && latest != v.Version {
+				if offer, err = s.o.Store.Version(ctx, in.PluginID, latest); err != nil {
+					return nil, err
+				}
+			}
+			if offer.Approved() {
+				info.Latest = offer.Version
+				info.Update = plugin.CompareVersions(offer.Version, v.Version) > 0
+				info.UpdateAddsScripts = info.Update && offer.Manifest.HasScripts() && !v.Manifest.HasScripts()
+			}
+		}
+		out[i] = info
+	}
+	return out, nil
+}
+
+func (s *Service) info(ctx context.Context, in *plugin.Install, v plugin.Version) (InstallInfo, error) {
 	creds, err := s.o.Store.Credentials(ctx, in.ID())
 	if err != nil {
 		return InstallInfo{}, err

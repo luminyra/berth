@@ -43,6 +43,11 @@ func (s Silo) Get(ctx context.Context, key string) (io.ReadCloser, string, error
 	return o.Body, o.ContentType, nil
 }
 
+// Delete removes a blob. One that is not there is no error.
+func (s Silo) Delete(ctx context.Context, key string) error {
+	return s.C.Delete(ctx, s.Prefix+key)
+}
+
 // Dir keeps blobs as files under a directory.
 type Dir string
 
@@ -98,4 +103,21 @@ func (d Dir) Get(_ context.Context, key string) (io.ReadCloser, string, error) {
 		ct = "application/octet-stream"
 	}
 	return f, ct, nil
+}
+
+// Delete removes a blob. One that is not there is no error.
+func (d Dir) Delete(_ context.Context, key string) error {
+	p, err := localPath(key)
+	if err != nil {
+		return err
+	}
+	root, err := os.OpenRoot(string(d))
+	if err == nil {
+		defer func() { _ = root.Close() }()
+		err = root.Remove(p)
+	}
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	return err
 }

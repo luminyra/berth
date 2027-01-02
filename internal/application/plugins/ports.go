@@ -26,6 +26,7 @@ type Store interface {
 
 	SavePlugin(ctx context.Context, p plugin.Plugin) error
 	Plugin(ctx context.Context, id string) (plugin.Plugin, error)
+	// Plugins lists the platform's plugins, which have no owner app.
 	Plugins(ctx context.Context) ([]plugin.Plugin, error)
 	// AddVersion stores a new version; it fails with plugin.ErrConflict
 	// when the plugin has it already.
@@ -90,6 +91,111 @@ type Store interface {
 	// transaction ends, so that only one approval opens for it.
 	LockCall(ctx context.Context, key ApprovalKey) error
 	DeleteApprovals(ctx context.Context, installID string) error
+
+	ContentStore
+}
+
+// ContentStore keeps what content plugins need besides: their publishers,
+// reviews and reports, and each app's settings. Every read names the app or
+// starts from a publisher of it.
+type ContentStore interface {
+	// AddPublisher stores a new publisher; it fails with plugin.ErrConflict
+	// when its user, or the app, has one already.
+	AddPublisher(ctx context.Context, p plugin.Publisher) error
+	SavePublisher(ctx context.Context, p plugin.Publisher) error
+	// LockPublisher reads a publisher for update, in a transaction.
+	LockPublisher(ctx context.Context, app, id string) (plugin.Publisher, error)
+	// PublisherOf returns a user's publisher, or the official one when user
+	// is empty.
+	PublisherOf(ctx context.Context, app, user string) (plugin.Publisher, error)
+	Publishers(ctx context.Context, app string, page PageFilter) ([]plugin.Publisher, error)
+	// OfficialNames are the names of the app's official publisher and its
+	// plugins.
+	OfficialNames(ctx context.Context, app string) ([]string, error)
+
+	// ClaimPlugin makes the entry of a new plugin, or finds the one that has
+	// its ID, whoever owns it, and holds it until the transaction ends.
+	ClaimPlugin(ctx context.Context, p plugin.Plugin) (plugin.Plugin, error)
+	// LockPlugin holds a plugin that the app owns until the transaction ends.
+	LockPlugin(ctx context.Context, app, id string) (plugin.Plugin, error)
+	// SuspendPlugin saves a plugin's Suspended and SuspendReason.
+	SuspendPlugin(ctx context.Context, p plugin.Plugin) error
+	PluginsByID(ctx context.Context, ids ...string) ([]plugin.Plugin, error)
+	PublishedBy(ctx context.Context, publisherID string) ([]plugin.Plugin, error)
+	// VersionsOf lists the newest versions of several plugins, newest first,
+	// so many of each, and the newest approved one.
+	VersionsOf(ctx context.Context, newest int, pluginIDs ...string) ([]plugin.Version, error)
+	// VersionStates lists every version of a plugin, newest first, without
+	// their manifests.
+	VersionStates(ctx context.Context, pluginID string) ([]plugin.Version, error)
+	// PendingOf counts a publisher's versions that wait for review.
+	PendingOf(ctx context.Context, publisherID string) (int, error)
+	// SubmittedSince counts a publisher's versions of after since, whatever
+	// became of them.
+	SubmittedSince(ctx context.Context, publisherID string, since time.Time) (int, error)
+	// MoveReview moves a version's review from what v says to review. It
+	// fails with plugin.ErrConflict when it stands elsewhere by now, or the
+	// version's digest is not v's.
+	MoveReview(ctx context.Context, v plugin.Version, review plugin.Review, note string, at time.Time) error
+	Submissions(ctx context.Context, f SubmissionFilter) ([]plugin.Version, error)
+	// Offers lists the content plugins that an app offers, newest first.
+	Offers(ctx context.Context, f OfferFilter) ([]Offer, error)
+
+	// AddReport stores a report and reports whether it did: a user has one
+	// open report of a plugin.
+	AddReport(ctx context.Context, r plugin.Report) (bool, error)
+	Report(ctx context.Context, app, id string) (plugin.Report, error)
+	// ResolveReport closes an open report, and fails with plugin.ErrConflict
+	// when it is closed.
+	ResolveReport(ctx context.Context, r plugin.Report) error
+	Reports(ctx context.Context, f ReportFilter) ([]plugin.Report, error)
+
+	// MarketSettings returns the app's settings, or none set.
+	MarketSettings(ctx context.Context, app string) (plugin.MarketSettings, error)
+	// SaveMarketSettings replaces the settings that have m's revision. It
+	// fails with plugin.ErrConflict when they moved on.
+	SaveMarketSettings(ctx context.Context, app string, m plugin.MarketSettings) error
+}
+
+// PageFilter selects the part of a list, newest first, after a position.
+type PageFilter struct {
+	BeforeTime time.Time
+	BeforeID   string
+	Limit      int
+}
+
+// SubmissionFilter selects versions of an app's content plugins. The ID of a
+// position is SubmissionID.
+type SubmissionFilter struct {
+	PageFilter
+	App    string
+	Review plugin.Review
+}
+
+// SubmissionID identifies a version in a list of submissions.
+func SubmissionID(v plugin.Version) string { return v.PluginID + "@" + v.Version }
+
+// OfferFilter selects content plugins that an app offers.
+type OfferFilter struct {
+	PageFilter
+	App    string
+	Origin plugin.Origin
+	// Query is a part of the name or the summary.
+	Query string
+}
+
+// Offer is a content plugin with the version that the app offers as Latest.
+type Offer struct {
+	Plugin plugin.Plugin
+	// At is when that version was approved.
+	At time.Time
+}
+
+// ReportFilter selects reports to an app's admins.
+type ReportFilter struct {
+	PageFilter
+	App   string
+	State plugin.ReportState
 }
 
 // Owner names whose installs to read.
@@ -134,6 +240,8 @@ type AuthState struct {
 type Blobs interface {
 	Put(ctx context.Context, key string, data []byte, contentType string) error
 	Get(ctx context.Context, key string) (io.ReadCloser, string, error)
+	// Delete removes a blob. One that is not there is no error.
+	Delete(ctx context.Context, key string) error
 }
 
 // Sealer seals secrets at rest, bound to ad, such as the ID of their row.

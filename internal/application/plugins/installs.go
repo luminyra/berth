@@ -33,6 +33,8 @@ type InstallRequest struct {
 	Disabled bool
 	// ExpectedVersion, if set, binds installation to the offer reviewed.
 	ExpectedVersion string
+	// AcceptScripts says that the user agreed to a version with scripts.
+	AcceptScripts bool
 }
 
 // Validate checks the request.
@@ -51,6 +53,8 @@ type UpdateRequest struct {
 	// Revision, when set, is the revision the caller read; the update fails
 	// with a conflict when the install moved on.
 	Revision int64
+	// AcceptScripts says that the user agreed to a version with scripts.
+	AcceptScripts bool
 }
 
 // Validate checks the request.
@@ -197,6 +201,12 @@ func (s *Service) handleInstall(ctx context.Context, r InstallRequest) (*plugin.
 	if r.ExpectedVersion != "" && r.ExpectedVersion != v.Version {
 		return nil, errs.Wrap(plugin.ErrConflict, "the offered version changed", errs.Public.Attr("The offered version changed. Review the new version before installing."))
 	}
+	if v.Manifest.Runtime == plugin.ContentOnly && plugin.Scope(scope) != plugin.UserScope {
+		return nil, plugin.Invalid("scope", "content plugins are installed for users only")
+	}
+	if v.Manifest.HasScripts() && !r.AcceptScripts {
+		return nil, plugin.ErrConsent
+	}
 	if _, err := s.o.Store.FindInstall(ctx, c.App, plugin.Scope(scope), owner, r.PluginID); err == nil {
 		return nil, errs.Wrap(plugin.ErrConflict, "the plugin is installed already", errs.Public.Attr("The plugin is installed already."))
 	} else if !errors.Is(err, plugin.ErrNotFound) {
@@ -238,6 +248,15 @@ func (s *Service) handleUpdate(ctx context.Context, r UpdateRequest) (*plugin.In
 			return nil, plugin.Invalid("version", "the app pins version "+pin)
 		}
 		v = sv.version
+		if v.Manifest.HasScripts() && !r.AcceptScripts {
+			cur, err := s.o.Store.Version(ctx, in.PluginID, in.Version)
+			if err != nil {
+				return nil, err
+			}
+			if !cur.Manifest.HasScripts() {
+				return nil, plugin.ErrConsent
+			}
+		}
 	} else {
 		v, err = s.o.Store.Version(ctx, in.PluginID, in.Version)
 		if err != nil {

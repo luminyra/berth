@@ -1,7 +1,7 @@
 // Package rpc serves berth.plugin.v1 over gRPC and, through trans's
-// gateway, HTTP/JSON: PluginService for an app's users with ward access
-// tokens, BridgeService for plugin pages with bridge tokens, and
-// AdminService for app backends and berth's operators with admin keys.
+// gateway, HTTP/JSON: PluginService and PublisherService for an app's users
+// with ward access tokens, BridgeService for plugin pages with bridge tokens,
+// and AdminService for app backends and berth's operators with admin keys.
 package rpc
 
 import (
@@ -63,9 +63,13 @@ var toPublic = ErrorDomain.MapCodes(map[string]trans.Code{
 	"BERTH_UNSUPPORTED":          trans.Unimplemented,
 	"BERTH_AUTHORIZATION":        trans.FailedPrecondition,
 	"BERTH_DISABLED":             trans.FailedPrecondition,
+	"BERTH_CONSENT_REQUIRED":     trans.FailedPrecondition,
 	"WRIT_CONFLICT":              trans.Aborted,
 	"WRIT_NOT_FOUND":             trans.NotFound,
 })
+
+// PublicError is the answer to a domain error, for handlers that are no RPC.
+func PublicError(err error) error { return toPublic(err) }
 
 // Auth authenticates calls and finds their caller.
 type Auth struct {

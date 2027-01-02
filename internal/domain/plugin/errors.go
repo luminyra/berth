@@ -25,6 +25,7 @@ var (
 	ErrRateLimited     = sentinel("BERTH_RATE_LIMITED", "Too many calls. Try again in a moment.")
 	ErrUnsupported     = sentinel("BERTH_UNSUPPORTED", "berth does not support that.")
 	ErrAuthorization   = sentinel("BERTH_AUTHORIZATION", "The sign-in did not complete.")
+	ErrConsent         = sentinel("BERTH_CONSENT_REQUIRED", "The plugin brings scripts. Agree to that first.")
 	ErrDisabledInstall = sentinel("BERTH_DISABLED", "The plugin is switched off.")
 )
 

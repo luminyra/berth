@@ -23,16 +23,20 @@ type PluginServer struct {
 
 var _ pluginv1.PluginServiceServer = (*PluginServer)(nil)
 
-func (s *PluginServer) ListPlugins(ctx context.Context, _ *pluginv1.ListPluginsRequest) (*pluginv1.ListPluginsResponse, error) {
+func (s *PluginServer) ListPlugins(ctx context.Context, r *pluginv1.ListPluginsRequest) (*pluginv1.ListPluginsResponse, error) {
 	c, err := s.Auth.Caller(ctx)
 	if err != nil {
 		return nil, err
 	}
-	list, err := s.Plugins.ListPlugins(ctx, c)
+	q, err := marketQuery(r)
 	if err != nil {
 		return nil, err
 	}
-	out := &pluginv1.ListPluginsResponse{}
+	list, next, err := s.Plugins.ListPlugins(ctx, c, q)
+	if err != nil {
+		return nil, err
+	}
+	out := &pluginv1.ListPluginsResponse{NextPageToken: next}
 	for _, p := range list {
 		out.Plugins = append(out.Plugins, pluginOf(p))
 	}
@@ -48,7 +52,31 @@ func (s *PluginServer) GetPlugin(ctx context.Context, r *pluginv1.GetPluginReque
 	if err != nil {
 		return nil, err
 	}
-	return &pluginv1.GetPluginResponse{Plugin: pluginOf(p), Version: versionOf(v), ChecksExpectedVersion: true}, nil
+	out := versionOf(v)
+	if v.OwnerApp != "" {
+		out.ReviewNote = "" // the admin wrote it to the publisher
+	}
+	return &pluginv1.GetPluginResponse{Plugin: pluginOf(p), Version: out, ChecksExpectedVersion: true}, nil
+}
+
+func (s *PluginServer) ReadPluginFile(ctx context.Context, r *pluginv1.ReadPluginFileRequest) (*pluginv1.ReadPluginFileResponse, error) {
+	c, err := s.Auth.Caller(ctx)
+	if err != nil {
+		return nil, err
+	}
+	text, truncated, err := s.Plugins.PreviewFile(ctx, c, r.GetPluginId(), r.GetPath())
+	if err != nil {
+		return nil, err
+	}
+	return &pluginv1.ReadPluginFileResponse{Path: r.GetPath(), Text: text, Truncated: truncated}, nil
+}
+
+func (s *PluginServer) ReportPlugin(ctx context.Context, r *pluginv1.ReportPluginRequest) (*emptypb.Empty, error) {
+	c, err := s.Auth.Caller(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return &emptypb.Empty{}, s.Plugins.Report(ctx, plugins.ReportRequest{Caller: c, PluginID: r.GetPluginId(), Reason: r.GetReason(), Note: r.GetNote()})
 }
 
 func (s *PluginServer) ListInstalls(ctx context.Context, r *pluginv1.ListInstallsRequest) (*pluginv1.ListInstallsResponse, error) {
@@ -65,7 +93,9 @@ func (s *PluginServer) ListInstalls(ctx context.Context, r *pluginv1.ListInstall
 	}
 	out := &pluginv1.ListInstallsResponse{}
 	for _, i := range list {
-		out.Installs = append(out.Installs, installOf(i))
+		w := installOf(i)
+		w.Plugin = pluginOf(i.Plugin)
+		out.Installs = append(out.Installs, w)
 	}
 	return out, nil
 }
@@ -88,7 +118,7 @@ func (s *PluginServer) InstallPlugin(ctx context.Context, r *pluginv1.InstallPlu
 		scope = plugin.OrgScope
 	}
 	in, err := s.Plugins.Install(ctx, plugins.InstallRequest{Caller: c, PluginID: r.GetPluginId(), Scope: scope, ExpectedVersion: r.GetExpectedVersion(),
-		Owner: r.GetOrganizationId(), Options: r.GetOptions().AsMap(), Disabled: r.GetDisabled()})
+		Owner: r.GetOrganizationId(), Options: r.GetOptions().AsMap(), Disabled: r.GetDisabled(), AcceptScripts: r.GetAcceptScripts()})
 	if err != nil {
 		return nil, err
 	}
@@ -120,7 +150,7 @@ func (s *PluginServer) UpdateInstall(ctx context.Context, r *pluginv1.UpdateInst
 		}
 		ch.Version = &v
 	}
-	in, err := s.Plugins.UpdateInstall(ctx, plugins.UpdateRequest{Caller: c, InstallID: r.GetInstallId(), Change: ch, Revision: r.GetRevision()})
+	in, err := s.Plugins.UpdateInstall(ctx, plugins.UpdateRequest{Caller: c, InstallID: r.GetInstallId(), Change: ch, Revision: r.GetRevision(), AcceptScripts: r.GetAcceptScripts()})
 	if err != nil {
 		return nil, err
 	}
@@ -303,7 +333,8 @@ func (s *BridgeServer) SetOptions(ctx context.Context, r *pluginv1.SetOptionsReq
 	return &pluginv1.Options{Values: structOf(o)}, nil
 }
 
-// AdminServer implements AdminService.
+// AdminServer implements AdminService. What an app's admins do with content
+// plugins is in publishers.go.
 type AdminServer struct {
 	pluginv1.UnimplementedAdminServiceServer
 	Plugins *plugins.Service

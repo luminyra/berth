@@ -45,6 +45,8 @@ func (noopBlobs) Get(context.Context, string) (io.ReadCloser, string, error) {
 	return nil, "", plugin.ErrNotFound
 }
 
+func (noopBlobs) Delete(context.Context, string) error { return nil }
+
 type noopSealer struct{}
 
 func (noopSealer) Seal(plain, _ string) string           { return plain }
@@ -311,7 +313,7 @@ func (c *cacheTestStore) SetReview(context.Context, string, string, plugin.Revie
 	return nil
 }
 
-func (c *cacheTestStore) Versions(context.Context, string) ([]plugin.Version, error) {
+func (c *cacheTestStore) VersionStates(context.Context, string) ([]plugin.Version, error) {
 	return []plugin.Version{c.version}, nil
 }
 

@@ -27,6 +27,15 @@ const Separator = "__"
 // digits and hyphens, starting with a letter.
 func ValidID(id string) bool { return pluginID.MatchString(id) }
 
+// officialPrefix starts the IDs of apps' official plugins, which the platform's
+// plugins do not get, so that neither takes an ID from the other.
+const officialPrefix = "o-"
+
+// OfficialID reports whether id is one of an app's official plugin.
+func OfficialID(id string) bool {
+	return ValidID(id) && len(id) > len(officialPrefix) && strings.HasPrefix(id, officialPrefix)
+}
+
 // ValidTool reports whether name is a tool name as magpie allows them.
 func ValidTool(name string) bool { return toolName.MatchString(name) }
 

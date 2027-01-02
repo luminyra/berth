@@ -321,6 +321,7 @@ func assemble(ctx context.Context, cfg Config, o Options, base *slog.Logger, onC
 	})
 	if err := errors.Join(
 		pluginv1.RegisterPluginServiceTrans(server.Gateway(), &rpc.PluginServer{Plugins: service, Auth: auth}),
+		pluginv1.RegisterPublisherServiceTrans(server.Gateway(), &rpc.PublisherServer{Plugins: service, Auth: auth}),
 		pluginv1.RegisterBridgeServiceTrans(server.Gateway(), &rpc.BridgeServer{Plugins: service, Auth: auth}),
 		pluginv1.RegisterAdminServiceTrans(server.Gateway(), &rpc.AdminServer{Plugins: service, Auth: auth, Audit: auditLog}),
 	); err != nil {
@@ -391,20 +392,26 @@ func gatewayOptions() rest.Options {
 }
 
 // Keep the gateway's usual 4 MiB limit everywhere except the console's
-// operator-only package upload. Match before Console rewrites the path.
+// operator-only package upload and the submissions of content plugins, whose
+// 4 MiB take 5.33 MiB of Base64. Match before Console rewrites the path.
 func limitGatewayBody(next http.Handler) http.Handler {
-	const ordinary = 4 << 20
-	limited := http.MaxBytesHandler(next, ordinary)
+	const ordinary, submission = 4 << 20, 6 << 20
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodPost && r.URL.Path == "/v1/console/plugins:import" {
-			next.ServeHTTP(w, r)
+		limit := int64(ordinary)
+		if r.Method == http.MethodPost {
+			switch r.URL.Path {
+			case "/v1/console/plugins:import":
+				next.ServeHTTP(w, r)
+				return
+			case "/v1/publisher/submissions", "/v1/publisher/submissions:check", "/v1/console/app/official", "/v1/admin/app/official":
+				limit = submission
+			}
+		}
+		if r.ContentLength > limit {
+			trans.WriteError(w, r, &http.MaxBytesError{Limit: limit})
 			return
 		}
-		if r.ContentLength > ordinary {
-			trans.WriteError(w, r, &http.MaxBytesError{Limit: ordinary})
-			return
-		}
-		limited.ServeHTTP(w, r)
+		http.MaxBytesHandler(next, limit).ServeHTTP(w, r)
 	})
 }
 
