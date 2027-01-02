@@ -3,7 +3,10 @@
   "targets": ["typescript", "swift", "kotlin"],
   "services": {
     "plugin/v1/plugins": {
-      "PluginService": "ListPlugins GetPlugin ListInstalls InstallPlugin UpdateInstall UninstallPlugin SetCredential DeleteCredential StartAuthorization CompleteAuthorization ListApprovals DecideApproval ListInstallTools OpenPage"
+      "PluginService": "ListPlugins GetPlugin ListInstalls InstallPlugin UpdateInstall UninstallPlugin SetCredential DeleteCredential StartAuthorization CompleteAuthorization ListApprovals DecideApproval ListInstallTools OpenPage ReadPluginFile ReportPlugin"
+    },
+    "plugin/v1/publishers": {
+      "PublisherService": "GetPublisher SavePublisher ListSubmissions CheckSubmission SubmitPlugin WithdrawSubmission"
     }
   }
 }

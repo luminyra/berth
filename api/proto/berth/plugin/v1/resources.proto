@@ -16,6 +16,18 @@ enum Runtime {
   // An MCP server at a URL that berth calls for the user, with the user's
   // credentials.
   RUNTIME_REMOTE = 2;
+  // Instructions, reference files and scripts that an agent reads. It has no
+  // tools, and berth runs nothing of it.
+  RUNTIME_CONTENT = 3;
+}
+
+// Origin says who made a plugin that has a publisher.
+enum Origin {
+  ORIGIN_UNSPECIFIED = 0;
+  // The app's own publisher.
+  ORIGIN_OFFICIAL = 1;
+  // A user of the app, verified or not.
+  ORIGIN_COMMUNITY = 2;
 }
 
 // Permission decides a call of a tool.
@@ -31,13 +43,16 @@ enum Permission {
   PERMISSION_DENY = 3;
 }
 
-// Review is where an operator's review of a version stands. Only an
-// approved version can be installed.
+// Review is where the review of a version stands: an operator's, or that of
+// an app's admin for a plugin of the app alone. Only an approved version can
+// be installed.
 enum Review {
   REVIEW_UNSPECIFIED = 0;
   REVIEW_PENDING = 1;
   REVIEW_APPROVED = 2;
   REVIEW_REJECTED = 3;
+  // Its publisher took it back before the review.
+  REVIEW_WITHDRAWN = 4;
 }
 
 // Scope is whose an install is.
@@ -64,6 +79,13 @@ enum ApprovalState {
   APPROVAL_STATE_CANCELLED = 6;
 }
 
+// ReportState is where a report of a plugin stands.
+enum ReportState {
+  REPORT_STATE_UNSPECIFIED = 0;
+  REPORT_STATE_OPEN = 1;
+  REPORT_STATE_RESOLVED = 2;
+}
+
 // AuthState is where an install's sign-in to its remote server stands.
 enum AuthState {
   AUTH_STATE_UNSPECIFIED = 0;
@@ -83,7 +105,8 @@ message Plugin {
   string package = 2;
   string name = 3;
   Runtime runtime = 4;
-  // "tools", "page", "tools,page" or "events" for an event-only plugin.
+  // "tools", "page", "tools,page", "events" for an event-only plugin or
+  // "content".
   string kind = 5;
   // A one-line summary, in English, and by language tag.
   string summary = 6;
@@ -94,6 +117,23 @@ message Plugin {
   string latest_version = 9;
   // The registry source it came from.
   string source_id = 10;
+  // Who published it. Unset for a plugin of the platform.
+  PublisherInfo publisher = 11;
+  // Whether latest_version has scripts.
+  bool has_scripts = 12;
+  // Nobody can install or use it, since an admin suspended it or its
+  // publisher.
+  bool suspended = 13;
+}
+
+// PublisherInfo is what everyone sees of a publisher.
+message PublisherInfo {
+  string id = 1;
+  string name = 2;
+  // The app's own publisher.
+  bool official = 3;
+  // An admin of the app knows who it is. It does not make it official.
+  bool verified = 4;
 }
 
 // Version is one version of a plugin, as berth fetched and checked it.
@@ -118,6 +158,75 @@ message Version {
   // The whole manifest berth derived, as JSON.
   string manifest_json = 12;
   google.protobuf.Timestamp create_time = 13;
+  // The files of a content plugin, sorted by path. Empty for the others, as
+  // are the fields after it.
+  repeated ContentFile files = 14;
+  // Whether it has files in scripts/.
+  bool has_scripts = 15;
+  // Identifies the exact files.
+  string digest = 16;
+  // What its publisher says is new in it.
+  string release_note = 17;
+  PublisherInfo publisher = 18;
+  google.protobuf.Timestamp submit_time = 19;
+  // When it was approved or rejected last.
+  google.protobuf.Timestamp review_time = 20;
+}
+
+// ContentFile describes a file of a content plugin.
+message ContentFile {
+  // Its path in the package, such as references/terms.md.
+  string path = 1;
+  // In bytes.
+  int32 size = 2;
+  // The SHA-256 digest of its bytes, in lowercase hex.
+  string sha256 = 3;
+}
+
+// Finding is a reason why a package cannot be submitted.
+message Finding {
+  // no_skill_md, front_matter, too_large, too_many_files, path, file_type,
+  // hidden_text, secret, module, macro, scripts_need_verified or
+  // name_reserved.
+  string code = 1;
+  // The file it is about, or empty.
+  string path = 2;
+  // What exactly is wrong, in English, such as the module that is missing.
+  string detail = 3;
+}
+
+// Publisher is who a content plugin comes from: a user of an app, or the app
+// itself.
+message Publisher {
+  string id = 1;
+  string app_id = 2;
+  // The user it belongs to, empty for the official one.
+  string user_id = 3;
+  bool official = 4;
+  bool verified = 5;
+  // It cannot submit, and nobody can install or use its plugins.
+  bool suspended = 6;
+  string name = 7;
+  google.protobuf.Timestamp create_time = 8;
+  google.protobuf.Timestamp update_time = 9;
+}
+
+// Report is a user's complaint about a plugin to their app's admins.
+message Report {
+  string id = 1;
+  string plugin_id = 2;
+  string plugin_name = 3;
+  // Who reported it.
+  string user_id = 4;
+  // malicious, privacy, infringement, broken or other.
+  string reason = 5;
+  string note = 6;
+  ReportState state = 7;
+  // What the admin who resolved it wrote, and who that was.
+  string resolve_note = 8;
+  string resolved_by = 9;
+  google.protobuf.Timestamp create_time = 10;
+  google.protobuf.Timestamp resolve_time = 11;
 }
 
 // Tool is a tool a version gives.
@@ -181,6 +290,20 @@ message Install {
   int64 revision = 14;
   google.protobuf.Timestamp create_time = 15;
   google.protobuf.Timestamp update_time = 16;
+  // The version that the app offers now, which may be the install's.
+  string latest_version = 17;
+  // latest_version is newer than version. An install moves only when its
+  // owner updates it.
+  bool update_available = 18;
+  // latest_version has scripts and version has none, so that the update
+  // needs accept_scripts.
+  bool update_adds_scripts = 19;
+  // False when the install is disabled, the app no longer allows the plugin,
+  // its version was rejected, or it or its publisher is suspended.
+  bool usable = 20;
+  // The plugin, even when it is no longer offered. Only ListInstalls fills
+  // it.
+  Plugin plugin = 21;
 }
 
 // Approval is a call of an "ask" tool waiting for, or past, its owner's
@@ -234,6 +357,28 @@ message AppPlugin {
   string pinned_version = 4;
   // Permissions that override the version's for every install in the app.
   map<string, Permission> tool_permissions = 5;
+}
+
+// MarketSettings is what an app's admins decide about content plugins. An
+// app that never set any takes no submissions of its users.
+message MarketSettings {
+  // Whether users may submit plugins.
+  bool submissions_open = 1;
+  // The size of a package after unpacking, 4 MiB at most and by default.
+  int32 max_package_bytes = 2;
+  // 20 by default.
+  int32 max_plugins_per_publisher = 3;
+  // How many versions of a publisher may wait for review, 5 by default.
+  int32 max_pending_per_publisher = 4;
+  // Words that the names of community plugins and publishers must not
+  // contain, such as the app's own name.
+  repeated string reserved_words = 5;
+  // The top-level Python modules beyond the standard library that the app's
+  // sandbox has.
+  repeated string script_modules = 6;
+  // Counts the changes, 0 while an app never set any. SetMarketSettings takes
+  // the one that was read.
+  int64 revision = 7;
 }
 
 // Options carries a plugin's options and is used where a request sets them.

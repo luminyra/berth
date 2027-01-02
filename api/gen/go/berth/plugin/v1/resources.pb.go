@@ -34,6 +34,9 @@ const (
 	// An MCP server at a URL that berth calls for the user, with the user's
 	// credentials.
 	Runtime_RUNTIME_REMOTE Runtime = 2
+	// Instructions, reference files and scripts that an agent reads. It has no
+	// tools, and berth runs nothing of it.
+	Runtime_RUNTIME_CONTENT Runtime = 3
 )
 
 // Enum value maps for Runtime.
@@ -42,11 +45,13 @@ var (
 		0: "RUNTIME_UNSPECIFIED",
 		1: "RUNTIME_HOSTED",
 		2: "RUNTIME_REMOTE",
+		3: "RUNTIME_CONTENT",
 	}
 	Runtime_value = map[string]int32{
 		"RUNTIME_UNSPECIFIED": 0,
 		"RUNTIME_HOSTED":      1,
 		"RUNTIME_REMOTE":      2,
+		"RUNTIME_CONTENT":     3,
 	}
 )
 
@@ -75,6 +80,58 @@ func (x Runtime) Number() protoreflect.EnumNumber {
 // Deprecated: Use Runtime.Descriptor instead.
 func (Runtime) EnumDescriptor() ([]byte, []int) {
 	return file_berth_plugin_v1_resources_proto_rawDescGZIP(), []int{0}
+}
+
+// Origin says who made a plugin that has a publisher.
+type Origin int32
+
+const (
+	Origin_ORIGIN_UNSPECIFIED Origin = 0
+	// The app's own publisher.
+	Origin_ORIGIN_OFFICIAL Origin = 1
+	// A user of the app, verified or not.
+	Origin_ORIGIN_COMMUNITY Origin = 2
+)
+
+// Enum value maps for Origin.
+var (
+	Origin_name = map[int32]string{
+		0: "ORIGIN_UNSPECIFIED",
+		1: "ORIGIN_OFFICIAL",
+		2: "ORIGIN_COMMUNITY",
+	}
+	Origin_value = map[string]int32{
+		"ORIGIN_UNSPECIFIED": 0,
+		"ORIGIN_OFFICIAL":    1,
+		"ORIGIN_COMMUNITY":   2,
+	}
+)
+
+func (x Origin) Enum() *Origin {
+	p := new(Origin)
+	*p = x
+	return p
+}
+
+func (x Origin) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (Origin) Descriptor() protoreflect.EnumDescriptor {
+	return file_berth_plugin_v1_resources_proto_enumTypes[1].Descriptor()
+}
+
+func (Origin) Type() protoreflect.EnumType {
+	return &file_berth_plugin_v1_resources_proto_enumTypes[1]
+}
+
+func (x Origin) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use Origin.Descriptor instead.
+func (Origin) EnumDescriptor() ([]byte, []int) {
+	return file_berth_plugin_v1_resources_proto_rawDescGZIP(), []int{1}
 }
 
 // Permission decides a call of a tool.
@@ -119,11 +176,11 @@ func (x Permission) String() string {
 }
 
 func (Permission) Descriptor() protoreflect.EnumDescriptor {
-	return file_berth_plugin_v1_resources_proto_enumTypes[1].Descriptor()
+	return file_berth_plugin_v1_resources_proto_enumTypes[2].Descriptor()
 }
 
 func (Permission) Type() protoreflect.EnumType {
-	return &file_berth_plugin_v1_resources_proto_enumTypes[1]
+	return &file_berth_plugin_v1_resources_proto_enumTypes[2]
 }
 
 func (x Permission) Number() protoreflect.EnumNumber {
@@ -132,11 +189,12 @@ func (x Permission) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use Permission.Descriptor instead.
 func (Permission) EnumDescriptor() ([]byte, []int) {
-	return file_berth_plugin_v1_resources_proto_rawDescGZIP(), []int{1}
+	return file_berth_plugin_v1_resources_proto_rawDescGZIP(), []int{2}
 }
 
-// Review is where an operator's review of a version stands. Only an
-// approved version can be installed.
+// Review is where the review of a version stands: an operator's, or that of
+// an app's admin for a plugin of the app alone. Only an approved version can
+// be installed.
 type Review int32
 
 const (
@@ -144,6 +202,8 @@ const (
 	Review_REVIEW_PENDING     Review = 1
 	Review_REVIEW_APPROVED    Review = 2
 	Review_REVIEW_REJECTED    Review = 3
+	// Its publisher took it back before the review.
+	Review_REVIEW_WITHDRAWN Review = 4
 )
 
 // Enum value maps for Review.
@@ -153,12 +213,14 @@ var (
 		1: "REVIEW_PENDING",
 		2: "REVIEW_APPROVED",
 		3: "REVIEW_REJECTED",
+		4: "REVIEW_WITHDRAWN",
 	}
 	Review_value = map[string]int32{
 		"REVIEW_UNSPECIFIED": 0,
 		"REVIEW_PENDING":     1,
 		"REVIEW_APPROVED":    2,
 		"REVIEW_REJECTED":    3,
+		"REVIEW_WITHDRAWN":   4,
 	}
 )
 
@@ -173,11 +235,11 @@ func (x Review) String() string {
 }
 
 func (Review) Descriptor() protoreflect.EnumDescriptor {
-	return file_berth_plugin_v1_resources_proto_enumTypes[2].Descriptor()
+	return file_berth_plugin_v1_resources_proto_enumTypes[3].Descriptor()
 }
 
 func (Review) Type() protoreflect.EnumType {
-	return &file_berth_plugin_v1_resources_proto_enumTypes[2]
+	return &file_berth_plugin_v1_resources_proto_enumTypes[3]
 }
 
 func (x Review) Number() protoreflect.EnumNumber {
@@ -186,7 +248,7 @@ func (x Review) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use Review.Descriptor instead.
 func (Review) EnumDescriptor() ([]byte, []int) {
-	return file_berth_plugin_v1_resources_proto_rawDescGZIP(), []int{2}
+	return file_berth_plugin_v1_resources_proto_rawDescGZIP(), []int{3}
 }
 
 // Scope is whose an install is.
@@ -226,11 +288,11 @@ func (x Scope) String() string {
 }
 
 func (Scope) Descriptor() protoreflect.EnumDescriptor {
-	return file_berth_plugin_v1_resources_proto_enumTypes[3].Descriptor()
+	return file_berth_plugin_v1_resources_proto_enumTypes[4].Descriptor()
 }
 
 func (Scope) Type() protoreflect.EnumType {
-	return &file_berth_plugin_v1_resources_proto_enumTypes[3]
+	return &file_berth_plugin_v1_resources_proto_enumTypes[4]
 }
 
 func (x Scope) Number() protoreflect.EnumNumber {
@@ -239,7 +301,7 @@ func (x Scope) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use Scope.Descriptor instead.
 func (Scope) EnumDescriptor() ([]byte, []int) {
-	return file_berth_plugin_v1_resources_proto_rawDescGZIP(), []int{3}
+	return file_berth_plugin_v1_resources_proto_rawDescGZIP(), []int{4}
 }
 
 // ApprovalState is where an approval request stands.
@@ -291,11 +353,11 @@ func (x ApprovalState) String() string {
 }
 
 func (ApprovalState) Descriptor() protoreflect.EnumDescriptor {
-	return file_berth_plugin_v1_resources_proto_enumTypes[4].Descriptor()
+	return file_berth_plugin_v1_resources_proto_enumTypes[5].Descriptor()
 }
 
 func (ApprovalState) Type() protoreflect.EnumType {
-	return &file_berth_plugin_v1_resources_proto_enumTypes[4]
+	return &file_berth_plugin_v1_resources_proto_enumTypes[5]
 }
 
 func (x ApprovalState) Number() protoreflect.EnumNumber {
@@ -304,7 +366,57 @@ func (x ApprovalState) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use ApprovalState.Descriptor instead.
 func (ApprovalState) EnumDescriptor() ([]byte, []int) {
-	return file_berth_plugin_v1_resources_proto_rawDescGZIP(), []int{4}
+	return file_berth_plugin_v1_resources_proto_rawDescGZIP(), []int{5}
+}
+
+// ReportState is where a report of a plugin stands.
+type ReportState int32
+
+const (
+	ReportState_REPORT_STATE_UNSPECIFIED ReportState = 0
+	ReportState_REPORT_STATE_OPEN        ReportState = 1
+	ReportState_REPORT_STATE_RESOLVED    ReportState = 2
+)
+
+// Enum value maps for ReportState.
+var (
+	ReportState_name = map[int32]string{
+		0: "REPORT_STATE_UNSPECIFIED",
+		1: "REPORT_STATE_OPEN",
+		2: "REPORT_STATE_RESOLVED",
+	}
+	ReportState_value = map[string]int32{
+		"REPORT_STATE_UNSPECIFIED": 0,
+		"REPORT_STATE_OPEN":        1,
+		"REPORT_STATE_RESOLVED":    2,
+	}
+)
+
+func (x ReportState) Enum() *ReportState {
+	p := new(ReportState)
+	*p = x
+	return p
+}
+
+func (x ReportState) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (ReportState) Descriptor() protoreflect.EnumDescriptor {
+	return file_berth_plugin_v1_resources_proto_enumTypes[6].Descriptor()
+}
+
+func (ReportState) Type() protoreflect.EnumType {
+	return &file_berth_plugin_v1_resources_proto_enumTypes[6]
+}
+
+func (x ReportState) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use ReportState.Descriptor instead.
+func (ReportState) EnumDescriptor() ([]byte, []int) {
+	return file_berth_plugin_v1_resources_proto_rawDescGZIP(), []int{6}
 }
 
 // AuthState is where an install's sign-in to its remote server stands.
@@ -346,11 +458,11 @@ func (x AuthState) String() string {
 }
 
 func (AuthState) Descriptor() protoreflect.EnumDescriptor {
-	return file_berth_plugin_v1_resources_proto_enumTypes[5].Descriptor()
+	return file_berth_plugin_v1_resources_proto_enumTypes[7].Descriptor()
 }
 
 func (AuthState) Type() protoreflect.EnumType {
-	return &file_berth_plugin_v1_resources_proto_enumTypes[5]
+	return &file_berth_plugin_v1_resources_proto_enumTypes[7]
 }
 
 func (x AuthState) Number() protoreflect.EnumNumber {
@@ -359,7 +471,7 @@ func (x AuthState) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use AuthState.Descriptor instead.
 func (AuthState) EnumDescriptor() ([]byte, []int) {
-	return file_berth_plugin_v1_resources_proto_rawDescGZIP(), []int{5}
+	return file_berth_plugin_v1_resources_proto_rawDescGZIP(), []int{7}
 }
 
 // Plugin is an entry of the market.
@@ -372,7 +484,8 @@ type Plugin struct {
 	Package string  `protobuf:"bytes,2,opt,name=package,proto3" json:"package,omitempty"`
 	Name    string  `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
 	Runtime Runtime `protobuf:"varint,4,opt,name=runtime,proto3,enum=berth.plugin.v1.Runtime" json:"runtime,omitempty"`
-	// "tools", "page", "tools,page" or "events" for an event-only plugin.
+	// "tools", "page", "tools,page", "events" for an event-only plugin or
+	// "content".
 	Kind string `protobuf:"bytes,5,opt,name=kind,proto3" json:"kind,omitempty"`
 	// A one-line summary, in English, and by language tag.
 	Summary   string            `protobuf:"bytes,6,opt,name=summary,proto3" json:"summary,omitempty"`
@@ -382,7 +495,14 @@ type Plugin struct {
 	// The newest approved version, empty when none is.
 	LatestVersion string `protobuf:"bytes,9,opt,name=latest_version,json=latestVersion,proto3" json:"latest_version,omitempty"`
 	// The registry source it came from.
-	SourceId      string `protobuf:"bytes,10,opt,name=source_id,json=sourceId,proto3" json:"source_id,omitempty"`
+	SourceId string `protobuf:"bytes,10,opt,name=source_id,json=sourceId,proto3" json:"source_id,omitempty"`
+	// Who published it. Unset for a plugin of the platform.
+	Publisher *PublisherInfo `protobuf:"bytes,11,opt,name=publisher,proto3" json:"publisher,omitempty"`
+	// Whether latest_version has scripts.
+	HasScripts bool `protobuf:"varint,12,opt,name=has_scripts,json=hasScripts,proto3" json:"has_scripts,omitempty"`
+	// Nobody can install or use it, since an admin suspended it or its
+	// publisher.
+	Suspended     bool `protobuf:"varint,13,opt,name=suspended,proto3" json:"suspended,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -487,6 +607,98 @@ func (x *Plugin) GetSourceId() string {
 	return ""
 }
 
+func (x *Plugin) GetPublisher() *PublisherInfo {
+	if x != nil {
+		return x.Publisher
+	}
+	return nil
+}
+
+func (x *Plugin) GetHasScripts() bool {
+	if x != nil {
+		return x.HasScripts
+	}
+	return false
+}
+
+func (x *Plugin) GetSuspended() bool {
+	if x != nil {
+		return x.Suspended
+	}
+	return false
+}
+
+// PublisherInfo is what everyone sees of a publisher.
+type PublisherInfo struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Id    string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Name  string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	// The app's own publisher.
+	Official bool `protobuf:"varint,3,opt,name=official,proto3" json:"official,omitempty"`
+	// An admin of the app knows who it is. It does not make it official.
+	Verified      bool `protobuf:"varint,4,opt,name=verified,proto3" json:"verified,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PublisherInfo) Reset() {
+	*x = PublisherInfo{}
+	mi := &file_berth_plugin_v1_resources_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PublisherInfo) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PublisherInfo) ProtoMessage() {}
+
+func (x *PublisherInfo) ProtoReflect() protoreflect.Message {
+	mi := &file_berth_plugin_v1_resources_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PublisherInfo.ProtoReflect.Descriptor instead.
+func (*PublisherInfo) Descriptor() ([]byte, []int) {
+	return file_berth_plugin_v1_resources_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *PublisherInfo) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *PublisherInfo) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *PublisherInfo) GetOfficial() bool {
+	if x != nil {
+		return x.Official
+	}
+	return false
+}
+
+func (x *PublisherInfo) GetVerified() bool {
+	if x != nil {
+		return x.Verified
+	}
+	return false
+}
+
 // Version is one version of a plugin, as berth fetched and checked it.
 type Version struct {
 	state    protoimpl.MessageState `protogen:"open.v1"`
@@ -508,15 +720,28 @@ type Version struct {
 	// The hosts a hosted plugin may reach.
 	Network []string `protobuf:"bytes,11,rep,name=network,proto3" json:"network,omitempty"`
 	// The whole manifest berth derived, as JSON.
-	ManifestJson  string                 `protobuf:"bytes,12,opt,name=manifest_json,json=manifestJson,proto3" json:"manifest_json,omitempty"`
-	CreateTime    *timestamppb.Timestamp `protobuf:"bytes,13,opt,name=create_time,json=createTime,proto3" json:"create_time,omitempty"`
+	ManifestJson string                 `protobuf:"bytes,12,opt,name=manifest_json,json=manifestJson,proto3" json:"manifest_json,omitempty"`
+	CreateTime   *timestamppb.Timestamp `protobuf:"bytes,13,opt,name=create_time,json=createTime,proto3" json:"create_time,omitempty"`
+	// The files of a content plugin, sorted by path. Empty for the others, as
+	// are the fields after it.
+	Files []*ContentFile `protobuf:"bytes,14,rep,name=files,proto3" json:"files,omitempty"`
+	// Whether it has files in scripts/.
+	HasScripts bool `protobuf:"varint,15,opt,name=has_scripts,json=hasScripts,proto3" json:"has_scripts,omitempty"`
+	// Identifies the exact files.
+	Digest string `protobuf:"bytes,16,opt,name=digest,proto3" json:"digest,omitempty"`
+	// What its publisher says is new in it.
+	ReleaseNote string                 `protobuf:"bytes,17,opt,name=release_note,json=releaseNote,proto3" json:"release_note,omitempty"`
+	Publisher   *PublisherInfo         `protobuf:"bytes,18,opt,name=publisher,proto3" json:"publisher,omitempty"`
+	SubmitTime  *timestamppb.Timestamp `protobuf:"bytes,19,opt,name=submit_time,json=submitTime,proto3" json:"submit_time,omitempty"`
+	// When it was approved or rejected last.
+	ReviewTime    *timestamppb.Timestamp `protobuf:"bytes,20,opt,name=review_time,json=reviewTime,proto3" json:"review_time,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Version) Reset() {
 	*x = Version{}
-	mi := &file_berth_plugin_v1_resources_proto_msgTypes[1]
+	mi := &file_berth_plugin_v1_resources_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -528,7 +753,7 @@ func (x *Version) String() string {
 func (*Version) ProtoMessage() {}
 
 func (x *Version) ProtoReflect() protoreflect.Message {
-	mi := &file_berth_plugin_v1_resources_proto_msgTypes[1]
+	mi := &file_berth_plugin_v1_resources_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -541,7 +766,7 @@ func (x *Version) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Version.ProtoReflect.Descriptor instead.
 func (*Version) Descriptor() ([]byte, []int) {
-	return file_berth_plugin_v1_resources_proto_rawDescGZIP(), []int{1}
+	return file_berth_plugin_v1_resources_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *Version) GetPluginId() string {
@@ -635,6 +860,425 @@ func (x *Version) GetCreateTime() *timestamppb.Timestamp {
 	return nil
 }
 
+func (x *Version) GetFiles() []*ContentFile {
+	if x != nil {
+		return x.Files
+	}
+	return nil
+}
+
+func (x *Version) GetHasScripts() bool {
+	if x != nil {
+		return x.HasScripts
+	}
+	return false
+}
+
+func (x *Version) GetDigest() string {
+	if x != nil {
+		return x.Digest
+	}
+	return ""
+}
+
+func (x *Version) GetReleaseNote() string {
+	if x != nil {
+		return x.ReleaseNote
+	}
+	return ""
+}
+
+func (x *Version) GetPublisher() *PublisherInfo {
+	if x != nil {
+		return x.Publisher
+	}
+	return nil
+}
+
+func (x *Version) GetSubmitTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.SubmitTime
+	}
+	return nil
+}
+
+func (x *Version) GetReviewTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ReviewTime
+	}
+	return nil
+}
+
+// ContentFile describes a file of a content plugin.
+type ContentFile struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Its path in the package, such as references/terms.md.
+	Path string `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
+	// In bytes.
+	Size int32 `protobuf:"varint,2,opt,name=size,proto3" json:"size,omitempty"`
+	// The SHA-256 digest of its bytes, in lowercase hex.
+	Sha256        string `protobuf:"bytes,3,opt,name=sha256,proto3" json:"sha256,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ContentFile) Reset() {
+	*x = ContentFile{}
+	mi := &file_berth_plugin_v1_resources_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ContentFile) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ContentFile) ProtoMessage() {}
+
+func (x *ContentFile) ProtoReflect() protoreflect.Message {
+	mi := &file_berth_plugin_v1_resources_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ContentFile.ProtoReflect.Descriptor instead.
+func (*ContentFile) Descriptor() ([]byte, []int) {
+	return file_berth_plugin_v1_resources_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *ContentFile) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *ContentFile) GetSize() int32 {
+	if x != nil {
+		return x.Size
+	}
+	return 0
+}
+
+func (x *ContentFile) GetSha256() string {
+	if x != nil {
+		return x.Sha256
+	}
+	return ""
+}
+
+// Finding is a reason why a package cannot be submitted.
+type Finding struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// no_skill_md, front_matter, too_large, too_many_files, path, file_type,
+	// hidden_text, secret, module, macro, scripts_need_verified or
+	// name_reserved.
+	Code string `protobuf:"bytes,1,opt,name=code,proto3" json:"code,omitempty"`
+	// The file it is about, or empty.
+	Path string `protobuf:"bytes,2,opt,name=path,proto3" json:"path,omitempty"`
+	// What exactly is wrong, in English, such as the module that is missing.
+	Detail        string `protobuf:"bytes,3,opt,name=detail,proto3" json:"detail,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Finding) Reset() {
+	*x = Finding{}
+	mi := &file_berth_plugin_v1_resources_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Finding) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Finding) ProtoMessage() {}
+
+func (x *Finding) ProtoReflect() protoreflect.Message {
+	mi := &file_berth_plugin_v1_resources_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Finding.ProtoReflect.Descriptor instead.
+func (*Finding) Descriptor() ([]byte, []int) {
+	return file_berth_plugin_v1_resources_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *Finding) GetCode() string {
+	if x != nil {
+		return x.Code
+	}
+	return ""
+}
+
+func (x *Finding) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *Finding) GetDetail() string {
+	if x != nil {
+		return x.Detail
+	}
+	return ""
+}
+
+// Publisher is who a content plugin comes from: a user of an app, or the app
+// itself.
+type Publisher struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Id    string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	AppId string                 `protobuf:"bytes,2,opt,name=app_id,json=appId,proto3" json:"app_id,omitempty"`
+	// The user it belongs to, empty for the official one.
+	UserId   string `protobuf:"bytes,3,opt,name=user_id,json=userId,proto3" json:"user_id,omitempty"`
+	Official bool   `protobuf:"varint,4,opt,name=official,proto3" json:"official,omitempty"`
+	Verified bool   `protobuf:"varint,5,opt,name=verified,proto3" json:"verified,omitempty"`
+	// It cannot submit, and nobody can install or use its plugins.
+	Suspended     bool                   `protobuf:"varint,6,opt,name=suspended,proto3" json:"suspended,omitempty"`
+	Name          string                 `protobuf:"bytes,7,opt,name=name,proto3" json:"name,omitempty"`
+	CreateTime    *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=create_time,json=createTime,proto3" json:"create_time,omitempty"`
+	UpdateTime    *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=update_time,json=updateTime,proto3" json:"update_time,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Publisher) Reset() {
+	*x = Publisher{}
+	mi := &file_berth_plugin_v1_resources_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Publisher) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Publisher) ProtoMessage() {}
+
+func (x *Publisher) ProtoReflect() protoreflect.Message {
+	mi := &file_berth_plugin_v1_resources_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Publisher.ProtoReflect.Descriptor instead.
+func (*Publisher) Descriptor() ([]byte, []int) {
+	return file_berth_plugin_v1_resources_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *Publisher) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *Publisher) GetAppId() string {
+	if x != nil {
+		return x.AppId
+	}
+	return ""
+}
+
+func (x *Publisher) GetUserId() string {
+	if x != nil {
+		return x.UserId
+	}
+	return ""
+}
+
+func (x *Publisher) GetOfficial() bool {
+	if x != nil {
+		return x.Official
+	}
+	return false
+}
+
+func (x *Publisher) GetVerified() bool {
+	if x != nil {
+		return x.Verified
+	}
+	return false
+}
+
+func (x *Publisher) GetSuspended() bool {
+	if x != nil {
+		return x.Suspended
+	}
+	return false
+}
+
+func (x *Publisher) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *Publisher) GetCreateTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.CreateTime
+	}
+	return nil
+}
+
+func (x *Publisher) GetUpdateTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.UpdateTime
+	}
+	return nil
+}
+
+// Report is a user's complaint about a plugin to their app's admins.
+type Report struct {
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	Id         string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	PluginId   string                 `protobuf:"bytes,2,opt,name=plugin_id,json=pluginId,proto3" json:"plugin_id,omitempty"`
+	PluginName string                 `protobuf:"bytes,3,opt,name=plugin_name,json=pluginName,proto3" json:"plugin_name,omitempty"`
+	// Who reported it.
+	UserId string `protobuf:"bytes,4,opt,name=user_id,json=userId,proto3" json:"user_id,omitempty"`
+	// malicious, privacy, infringement, broken or other.
+	Reason string      `protobuf:"bytes,5,opt,name=reason,proto3" json:"reason,omitempty"`
+	Note   string      `protobuf:"bytes,6,opt,name=note,proto3" json:"note,omitempty"`
+	State  ReportState `protobuf:"varint,7,opt,name=state,proto3,enum=berth.plugin.v1.ReportState" json:"state,omitempty"`
+	// What the admin who resolved it wrote, and who that was.
+	ResolveNote   string                 `protobuf:"bytes,8,opt,name=resolve_note,json=resolveNote,proto3" json:"resolve_note,omitempty"`
+	ResolvedBy    string                 `protobuf:"bytes,9,opt,name=resolved_by,json=resolvedBy,proto3" json:"resolved_by,omitempty"`
+	CreateTime    *timestamppb.Timestamp `protobuf:"bytes,10,opt,name=create_time,json=createTime,proto3" json:"create_time,omitempty"`
+	ResolveTime   *timestamppb.Timestamp `protobuf:"bytes,11,opt,name=resolve_time,json=resolveTime,proto3" json:"resolve_time,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Report) Reset() {
+	*x = Report{}
+	mi := &file_berth_plugin_v1_resources_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Report) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Report) ProtoMessage() {}
+
+func (x *Report) ProtoReflect() protoreflect.Message {
+	mi := &file_berth_plugin_v1_resources_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Report.ProtoReflect.Descriptor instead.
+func (*Report) Descriptor() ([]byte, []int) {
+	return file_berth_plugin_v1_resources_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *Report) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *Report) GetPluginId() string {
+	if x != nil {
+		return x.PluginId
+	}
+	return ""
+}
+
+func (x *Report) GetPluginName() string {
+	if x != nil {
+		return x.PluginName
+	}
+	return ""
+}
+
+func (x *Report) GetUserId() string {
+	if x != nil {
+		return x.UserId
+	}
+	return ""
+}
+
+func (x *Report) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+func (x *Report) GetNote() string {
+	if x != nil {
+		return x.Note
+	}
+	return ""
+}
+
+func (x *Report) GetState() ReportState {
+	if x != nil {
+		return x.State
+	}
+	return ReportState_REPORT_STATE_UNSPECIFIED
+}
+
+func (x *Report) GetResolveNote() string {
+	if x != nil {
+		return x.ResolveNote
+	}
+	return ""
+}
+
+func (x *Report) GetResolvedBy() string {
+	if x != nil {
+		return x.ResolvedBy
+	}
+	return ""
+}
+
+func (x *Report) GetCreateTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.CreateTime
+	}
+	return nil
+}
+
+func (x *Report) GetResolveTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ResolveTime
+	}
+	return nil
+}
+
 // Tool is a tool a version gives.
 type Tool struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -652,7 +1296,7 @@ type Tool struct {
 
 func (x *Tool) Reset() {
 	*x = Tool{}
-	mi := &file_berth_plugin_v1_resources_proto_msgTypes[2]
+	mi := &file_berth_plugin_v1_resources_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -664,7 +1308,7 @@ func (x *Tool) String() string {
 func (*Tool) ProtoMessage() {}
 
 func (x *Tool) ProtoReflect() protoreflect.Message {
-	mi := &file_berth_plugin_v1_resources_proto_msgTypes[2]
+	mi := &file_berth_plugin_v1_resources_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -677,7 +1321,7 @@ func (x *Tool) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Tool.ProtoReflect.Descriptor instead.
 func (*Tool) Descriptor() ([]byte, []int) {
-	return file_berth_plugin_v1_resources_proto_rawDescGZIP(), []int{2}
+	return file_berth_plugin_v1_resources_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *Tool) GetName() string {
@@ -731,7 +1375,7 @@ type Page struct {
 
 func (x *Page) Reset() {
 	*x = Page{}
-	mi := &file_berth_plugin_v1_resources_proto_msgTypes[3]
+	mi := &file_berth_plugin_v1_resources_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -743,7 +1387,7 @@ func (x *Page) String() string {
 func (*Page) ProtoMessage() {}
 
 func (x *Page) ProtoReflect() protoreflect.Message {
-	mi := &file_berth_plugin_v1_resources_proto_msgTypes[3]
+	mi := &file_berth_plugin_v1_resources_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -756,7 +1400,7 @@ func (x *Page) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Page.ProtoReflect.Descriptor instead.
 func (*Page) Descriptor() ([]byte, []int) {
-	return file_berth_plugin_v1_resources_proto_rawDescGZIP(), []int{3}
+	return file_berth_plugin_v1_resources_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *Page) GetId() string {
@@ -811,7 +1455,7 @@ type CredentialSpec struct {
 
 func (x *CredentialSpec) Reset() {
 	*x = CredentialSpec{}
-	mi := &file_berth_plugin_v1_resources_proto_msgTypes[4]
+	mi := &file_berth_plugin_v1_resources_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -823,7 +1467,7 @@ func (x *CredentialSpec) String() string {
 func (*CredentialSpec) ProtoMessage() {}
 
 func (x *CredentialSpec) ProtoReflect() protoreflect.Message {
-	mi := &file_berth_plugin_v1_resources_proto_msgTypes[4]
+	mi := &file_berth_plugin_v1_resources_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -836,7 +1480,7 @@ func (x *CredentialSpec) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CredentialSpec.ProtoReflect.Descriptor instead.
 func (*CredentialSpec) Descriptor() ([]byte, []int) {
-	return file_berth_plugin_v1_resources_proto_rawDescGZIP(), []int{4}
+	return file_berth_plugin_v1_resources_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *CredentialSpec) GetName() string {
@@ -898,16 +1542,30 @@ type Install struct {
 	Credentials []string  `protobuf:"bytes,12,rep,name=credentials,proto3" json:"credentials,omitempty"`
 	Auth        AuthState `protobuf:"varint,13,opt,name=auth,proto3,enum=berth.plugin.v1.AuthState" json:"auth,omitempty"`
 	// Raised by every change, for optimistic updates.
-	Revision      int64                  `protobuf:"varint,14,opt,name=revision,proto3" json:"revision,omitempty"`
-	CreateTime    *timestamppb.Timestamp `protobuf:"bytes,15,opt,name=create_time,json=createTime,proto3" json:"create_time,omitempty"`
-	UpdateTime    *timestamppb.Timestamp `protobuf:"bytes,16,opt,name=update_time,json=updateTime,proto3" json:"update_time,omitempty"`
+	Revision   int64                  `protobuf:"varint,14,opt,name=revision,proto3" json:"revision,omitempty"`
+	CreateTime *timestamppb.Timestamp `protobuf:"bytes,15,opt,name=create_time,json=createTime,proto3" json:"create_time,omitempty"`
+	UpdateTime *timestamppb.Timestamp `protobuf:"bytes,16,opt,name=update_time,json=updateTime,proto3" json:"update_time,omitempty"`
+	// The version that the app offers now, which may be the install's.
+	LatestVersion string `protobuf:"bytes,17,opt,name=latest_version,json=latestVersion,proto3" json:"latest_version,omitempty"`
+	// latest_version is newer than version. An install moves only when its
+	// owner updates it.
+	UpdateAvailable bool `protobuf:"varint,18,opt,name=update_available,json=updateAvailable,proto3" json:"update_available,omitempty"`
+	// latest_version has scripts and version has none, so that the update
+	// needs accept_scripts.
+	UpdateAddsScripts bool `protobuf:"varint,19,opt,name=update_adds_scripts,json=updateAddsScripts,proto3" json:"update_adds_scripts,omitempty"`
+	// False when the install is disabled, the app no longer allows the plugin,
+	// its version was rejected, or it or its publisher is suspended.
+	Usable bool `protobuf:"varint,20,opt,name=usable,proto3" json:"usable,omitempty"`
+	// The plugin, even when it is no longer offered. Only ListInstalls fills
+	// it.
+	Plugin        *Plugin `protobuf:"bytes,21,opt,name=plugin,proto3" json:"plugin,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Install) Reset() {
 	*x = Install{}
-	mi := &file_berth_plugin_v1_resources_proto_msgTypes[5]
+	mi := &file_berth_plugin_v1_resources_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -919,7 +1577,7 @@ func (x *Install) String() string {
 func (*Install) ProtoMessage() {}
 
 func (x *Install) ProtoReflect() protoreflect.Message {
-	mi := &file_berth_plugin_v1_resources_proto_msgTypes[5]
+	mi := &file_berth_plugin_v1_resources_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -932,7 +1590,7 @@ func (x *Install) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Install.ProtoReflect.Descriptor instead.
 func (*Install) Descriptor() ([]byte, []int) {
-	return file_berth_plugin_v1_resources_proto_rawDescGZIP(), []int{5}
+	return file_berth_plugin_v1_resources_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *Install) GetId() string {
@@ -1047,6 +1705,41 @@ func (x *Install) GetUpdateTime() *timestamppb.Timestamp {
 	return nil
 }
 
+func (x *Install) GetLatestVersion() string {
+	if x != nil {
+		return x.LatestVersion
+	}
+	return ""
+}
+
+func (x *Install) GetUpdateAvailable() bool {
+	if x != nil {
+		return x.UpdateAvailable
+	}
+	return false
+}
+
+func (x *Install) GetUpdateAddsScripts() bool {
+	if x != nil {
+		return x.UpdateAddsScripts
+	}
+	return false
+}
+
+func (x *Install) GetUsable() bool {
+	if x != nil {
+		return x.Usable
+	}
+	return false
+}
+
+func (x *Install) GetPlugin() *Plugin {
+	if x != nil {
+		return x.Plugin
+	}
+	return nil
+}
+
 // Approval is a call of an "ask" tool waiting for, or past, its owner's
 // decision.
 type Approval struct {
@@ -1078,7 +1771,7 @@ type Approval struct {
 
 func (x *Approval) Reset() {
 	*x = Approval{}
-	mi := &file_berth_plugin_v1_resources_proto_msgTypes[6]
+	mi := &file_berth_plugin_v1_resources_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1090,7 +1783,7 @@ func (x *Approval) String() string {
 func (*Approval) ProtoMessage() {}
 
 func (x *Approval) ProtoReflect() protoreflect.Message {
-	mi := &file_berth_plugin_v1_resources_proto_msgTypes[6]
+	mi := &file_berth_plugin_v1_resources_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1103,7 +1796,7 @@ func (x *Approval) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Approval.ProtoReflect.Descriptor instead.
 func (*Approval) Descriptor() ([]byte, []int) {
-	return file_berth_plugin_v1_resources_proto_rawDescGZIP(), []int{6}
+	return file_berth_plugin_v1_resources_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *Approval) GetId() string {
@@ -1239,7 +1932,7 @@ type Source struct {
 
 func (x *Source) Reset() {
 	*x = Source{}
-	mi := &file_berth_plugin_v1_resources_proto_msgTypes[7]
+	mi := &file_berth_plugin_v1_resources_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1251,7 +1944,7 @@ func (x *Source) String() string {
 func (*Source) ProtoMessage() {}
 
 func (x *Source) ProtoReflect() protoreflect.Message {
-	mi := &file_berth_plugin_v1_resources_proto_msgTypes[7]
+	mi := &file_berth_plugin_v1_resources_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1264,7 +1957,7 @@ func (x *Source) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Source.ProtoReflect.Descriptor instead.
 func (*Source) Descriptor() ([]byte, []int) {
-	return file_berth_plugin_v1_resources_proto_rawDescGZIP(), []int{7}
+	return file_berth_plugin_v1_resources_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *Source) GetId() string {
@@ -1332,7 +2025,7 @@ type AppPlugin struct {
 
 func (x *AppPlugin) Reset() {
 	*x = AppPlugin{}
-	mi := &file_berth_plugin_v1_resources_proto_msgTypes[8]
+	mi := &file_berth_plugin_v1_resources_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1344,7 +2037,7 @@ func (x *AppPlugin) String() string {
 func (*AppPlugin) ProtoMessage() {}
 
 func (x *AppPlugin) ProtoReflect() protoreflect.Message {
-	mi := &file_berth_plugin_v1_resources_proto_msgTypes[8]
+	mi := &file_berth_plugin_v1_resources_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1357,7 +2050,7 @@ func (x *AppPlugin) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AppPlugin.ProtoReflect.Descriptor instead.
 func (*AppPlugin) Descriptor() ([]byte, []int) {
-	return file_berth_plugin_v1_resources_proto_rawDescGZIP(), []int{8}
+	return file_berth_plugin_v1_resources_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *AppPlugin) GetAppId() string {
@@ -1395,6 +2088,110 @@ func (x *AppPlugin) GetToolPermissions() map[string]Permission {
 	return nil
 }
 
+// MarketSettings is what an app's admins decide about content plugins. An
+// app that never set any takes no submissions of its users.
+type MarketSettings struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Whether users may submit plugins.
+	SubmissionsOpen bool `protobuf:"varint,1,opt,name=submissions_open,json=submissionsOpen,proto3" json:"submissions_open,omitempty"`
+	// The size of a package after unpacking, 4 MiB at most and by default.
+	MaxPackageBytes int32 `protobuf:"varint,2,opt,name=max_package_bytes,json=maxPackageBytes,proto3" json:"max_package_bytes,omitempty"`
+	// 20 by default.
+	MaxPluginsPerPublisher int32 `protobuf:"varint,3,opt,name=max_plugins_per_publisher,json=maxPluginsPerPublisher,proto3" json:"max_plugins_per_publisher,omitempty"`
+	// How many versions of a publisher may wait for review, 5 by default.
+	MaxPendingPerPublisher int32 `protobuf:"varint,4,opt,name=max_pending_per_publisher,json=maxPendingPerPublisher,proto3" json:"max_pending_per_publisher,omitempty"`
+	// Words that the names of community plugins and publishers must not
+	// contain, such as the app's own name.
+	ReservedWords []string `protobuf:"bytes,5,rep,name=reserved_words,json=reservedWords,proto3" json:"reserved_words,omitempty"`
+	// The top-level Python modules beyond the standard library that the app's
+	// sandbox has.
+	ScriptModules []string `protobuf:"bytes,6,rep,name=script_modules,json=scriptModules,proto3" json:"script_modules,omitempty"`
+	// Counts the changes, 0 while an app never set any. SetMarketSettings takes
+	// the one that was read.
+	Revision      int64 `protobuf:"varint,7,opt,name=revision,proto3" json:"revision,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MarketSettings) Reset() {
+	*x = MarketSettings{}
+	mi := &file_berth_plugin_v1_resources_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MarketSettings) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MarketSettings) ProtoMessage() {}
+
+func (x *MarketSettings) ProtoReflect() protoreflect.Message {
+	mi := &file_berth_plugin_v1_resources_proto_msgTypes[14]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MarketSettings.ProtoReflect.Descriptor instead.
+func (*MarketSettings) Descriptor() ([]byte, []int) {
+	return file_berth_plugin_v1_resources_proto_rawDescGZIP(), []int{14}
+}
+
+func (x *MarketSettings) GetSubmissionsOpen() bool {
+	if x != nil {
+		return x.SubmissionsOpen
+	}
+	return false
+}
+
+func (x *MarketSettings) GetMaxPackageBytes() int32 {
+	if x != nil {
+		return x.MaxPackageBytes
+	}
+	return 0
+}
+
+func (x *MarketSettings) GetMaxPluginsPerPublisher() int32 {
+	if x != nil {
+		return x.MaxPluginsPerPublisher
+	}
+	return 0
+}
+
+func (x *MarketSettings) GetMaxPendingPerPublisher() int32 {
+	if x != nil {
+		return x.MaxPendingPerPublisher
+	}
+	return 0
+}
+
+func (x *MarketSettings) GetReservedWords() []string {
+	if x != nil {
+		return x.ReservedWords
+	}
+	return nil
+}
+
+func (x *MarketSettings) GetScriptModules() []string {
+	if x != nil {
+		return x.ScriptModules
+	}
+	return nil
+}
+
+func (x *MarketSettings) GetRevision() int64 {
+	if x != nil {
+		return x.Revision
+	}
+	return 0
+}
+
 // Options carries a plugin's options and is used where a request sets them.
 type Options struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -1405,7 +2202,7 @@ type Options struct {
 
 func (x *Options) Reset() {
 	*x = Options{}
-	mi := &file_berth_plugin_v1_resources_proto_msgTypes[9]
+	mi := &file_berth_plugin_v1_resources_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1417,7 +2214,7 @@ func (x *Options) String() string {
 func (*Options) ProtoMessage() {}
 
 func (x *Options) ProtoReflect() protoreflect.Message {
-	mi := &file_berth_plugin_v1_resources_proto_msgTypes[9]
+	mi := &file_berth_plugin_v1_resources_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1430,7 +2227,7 @@ func (x *Options) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Options.ProtoReflect.Descriptor instead.
 func (*Options) Descriptor() ([]byte, []int) {
-	return file_berth_plugin_v1_resources_proto_rawDescGZIP(), []int{9}
+	return file_berth_plugin_v1_resources_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *Options) GetValues() *structpb.Struct {
@@ -1444,7 +2241,7 @@ var File_berth_plugin_v1_resources_proto protoreflect.FileDescriptor
 
 const file_berth_plugin_v1_resources_proto_rawDesc = "" +
 	"\n" +
-	"\x1fberth/plugin/v1/resources.proto\x12\x0fberth.plugin.v1\x1a\x1cgoogle/protobuf/struct.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\x84\x03\n" +
+	"\x1fberth/plugin/v1/resources.proto\x12\x0fberth.plugin.v1\x1a\x1cgoogle/protobuf/struct.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\x81\x04\n" +
 	"\x06Plugin\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x18\n" +
 	"\apackage\x18\x02 \x01(\tR\apackage\x12\x12\n" +
@@ -1456,10 +2253,19 @@ const file_berth_plugin_v1_resources_proto_rawDesc = "" +
 	"\x04icon\x18\b \x01(\tR\x04icon\x12%\n" +
 	"\x0elatest_version\x18\t \x01(\tR\rlatestVersion\x12\x1b\n" +
 	"\tsource_id\x18\n" +
-	" \x01(\tR\bsourceId\x1a<\n" +
+	" \x01(\tR\bsourceId\x12<\n" +
+	"\tpublisher\x18\v \x01(\v2\x1e.berth.plugin.v1.PublisherInfoR\tpublisher\x12\x1f\n" +
+	"\vhas_scripts\x18\f \x01(\bR\n" +
+	"hasScripts\x12\x1c\n" +
+	"\tsuspended\x18\r \x01(\bR\tsuspended\x1a<\n" +
 	"\x0eSummariesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x83\x04\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"k\n" +
+	"\rPublisherInfo\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1a\n" +
+	"\bofficial\x18\x03 \x01(\bR\bofficial\x12\x1a\n" +
+	"\bverified\x18\x04 \x01(\bR\bverified\"\xcb\x06\n" +
 	"\aVersion\x12\x1b\n" +
 	"\tplugin_id\x18\x01 \x01(\tR\bpluginId\x12\x18\n" +
 	"\aversion\x18\x02 \x01(\tR\aversion\x12\x1c\n" +
@@ -1476,7 +2282,53 @@ const file_berth_plugin_v1_resources_proto_rawDesc = "" +
 	"\anetwork\x18\v \x03(\tR\anetwork\x12#\n" +
 	"\rmanifest_json\x18\f \x01(\tR\fmanifestJson\x12;\n" +
 	"\vcreate_time\x18\r \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"createTime\"\xc2\x01\n" +
+	"createTime\x122\n" +
+	"\x05files\x18\x0e \x03(\v2\x1c.berth.plugin.v1.ContentFileR\x05files\x12\x1f\n" +
+	"\vhas_scripts\x18\x0f \x01(\bR\n" +
+	"hasScripts\x12\x16\n" +
+	"\x06digest\x18\x10 \x01(\tR\x06digest\x12!\n" +
+	"\frelease_note\x18\x11 \x01(\tR\vreleaseNote\x12<\n" +
+	"\tpublisher\x18\x12 \x01(\v2\x1e.berth.plugin.v1.PublisherInfoR\tpublisher\x12;\n" +
+	"\vsubmit_time\x18\x13 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"submitTime\x12;\n" +
+	"\vreview_time\x18\x14 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"reviewTime\"M\n" +
+	"\vContentFile\x12\x12\n" +
+	"\x04path\x18\x01 \x01(\tR\x04path\x12\x12\n" +
+	"\x04size\x18\x02 \x01(\x05R\x04size\x12\x16\n" +
+	"\x06sha256\x18\x03 \x01(\tR\x06sha256\"I\n" +
+	"\aFinding\x12\x12\n" +
+	"\x04code\x18\x01 \x01(\tR\x04code\x12\x12\n" +
+	"\x04path\x18\x02 \x01(\tR\x04path\x12\x16\n" +
+	"\x06detail\x18\x03 \x01(\tR\x06detail\"\xaf\x02\n" +
+	"\tPublisher\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x15\n" +
+	"\x06app_id\x18\x02 \x01(\tR\x05appId\x12\x17\n" +
+	"\auser_id\x18\x03 \x01(\tR\x06userId\x12\x1a\n" +
+	"\bofficial\x18\x04 \x01(\bR\bofficial\x12\x1a\n" +
+	"\bverified\x18\x05 \x01(\bR\bverified\x12\x1c\n" +
+	"\tsuspended\x18\x06 \x01(\bR\tsuspended\x12\x12\n" +
+	"\x04name\x18\a \x01(\tR\x04name\x12;\n" +
+	"\vcreate_time\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"createTime\x12;\n" +
+	"\vupdate_time\x18\t \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"updateTime\"\x8f\x03\n" +
+	"\x06Report\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1b\n" +
+	"\tplugin_id\x18\x02 \x01(\tR\bpluginId\x12\x1f\n" +
+	"\vplugin_name\x18\x03 \x01(\tR\n" +
+	"pluginName\x12\x17\n" +
+	"\auser_id\x18\x04 \x01(\tR\x06userId\x12\x16\n" +
+	"\x06reason\x18\x05 \x01(\tR\x06reason\x12\x12\n" +
+	"\x04note\x18\x06 \x01(\tR\x04note\x122\n" +
+	"\x05state\x18\a \x01(\x0e2\x1c.berth.plugin.v1.ReportStateR\x05state\x12!\n" +
+	"\fresolve_note\x18\b \x01(\tR\vresolveNote\x12\x1f\n" +
+	"\vresolved_by\x18\t \x01(\tR\n" +
+	"resolvedBy\x12;\n" +
+	"\vcreate_time\x18\n" +
+	" \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"createTime\x12=\n" +
+	"\fresolve_time\x18\v \x01(\v2\x1a.google.protobuf.TimestampR\vresolveTime\"\xc2\x01\n" +
 	"\x04Tool\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12 \n" +
 	"\vdescription\x18\x02 \x01(\tR\vdescription\x12*\n" +
@@ -1499,7 +2351,7 @@ const file_berth_plugin_v1_resources_proto_rawDesc = "" +
 	"\x05label\x18\x02 \x01(\tR\x05label\x12\x12\n" +
 	"\x04kind\x18\x03 \x01(\tR\x04kind\x12\x1a\n" +
 	"\brequired\x18\x04 \x01(\bR\brequired\x12\x10\n" +
-	"\x03env\x18\x05 \x01(\tR\x03env\"\xc0\x06\n" +
+	"\x03env\x18\x05 \x01(\tR\x03env\"\x8b\b\n" +
 	"\aInstall\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x15\n" +
 	"\x06app_id\x18\x02 \x01(\tR\x05appId\x12,\n" +
@@ -1519,7 +2371,12 @@ const file_berth_plugin_v1_resources_proto_rawDesc = "" +
 	"\vcreate_time\x18\x0f \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"createTime\x12;\n" +
 	"\vupdate_time\x18\x10 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"updateTime\x1a_\n" +
+	"updateTime\x12%\n" +
+	"\x0elatest_version\x18\x11 \x01(\tR\rlatestVersion\x12)\n" +
+	"\x10update_available\x18\x12 \x01(\bR\x0fupdateAvailable\x12.\n" +
+	"\x13update_adds_scripts\x18\x13 \x01(\bR\x11updateAddsScripts\x12\x16\n" +
+	"\x06usable\x18\x14 \x01(\bR\x06usable\x12/\n" +
+	"\x06plugin\x18\x15 \x01(\v2\x17.berth.plugin.v1.PluginR\x06plugin\x1a_\n" +
 	"\x14ToolPermissionsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x121\n" +
 	"\x05value\x18\x02 \x01(\x0e2\x1b.berth.plugin.v1.PermissionR\x05value:\x028\x01\x1a9\n" +
@@ -1567,24 +2424,38 @@ const file_berth_plugin_v1_resources_proto_rawDesc = "" +
 	"\x10tool_permissions\x18\x05 \x03(\v2/.berth.plugin.v1.AppPlugin.ToolPermissionsEntryR\x0ftoolPermissions\x1a_\n" +
 	"\x14ToolPermissionsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x121\n" +
-	"\x05value\x18\x02 \x01(\x0e2\x1b.berth.plugin.v1.PermissionR\x05value:\x028\x01\":\n" +
+	"\x05value\x18\x02 \x01(\x0e2\x1b.berth.plugin.v1.PermissionR\x05value:\x028\x01\"\xc7\x02\n" +
+	"\x0eMarketSettings\x12)\n" +
+	"\x10submissions_open\x18\x01 \x01(\bR\x0fsubmissionsOpen\x12*\n" +
+	"\x11max_package_bytes\x18\x02 \x01(\x05R\x0fmaxPackageBytes\x129\n" +
+	"\x19max_plugins_per_publisher\x18\x03 \x01(\x05R\x16maxPluginsPerPublisher\x129\n" +
+	"\x19max_pending_per_publisher\x18\x04 \x01(\x05R\x16maxPendingPerPublisher\x12%\n" +
+	"\x0ereserved_words\x18\x05 \x03(\tR\rreservedWords\x12%\n" +
+	"\x0escript_modules\x18\x06 \x03(\tR\rscriptModules\x12\x1a\n" +
+	"\brevision\x18\a \x01(\x03R\brevision\":\n" +
 	"\aOptions\x12/\n" +
-	"\x06values\x18\x01 \x01(\v2\x17.google.protobuf.StructR\x06values*J\n" +
+	"\x06values\x18\x01 \x01(\v2\x17.google.protobuf.StructR\x06values*_\n" +
 	"\aRuntime\x12\x17\n" +
 	"\x13RUNTIME_UNSPECIFIED\x10\x00\x12\x12\n" +
 	"\x0eRUNTIME_HOSTED\x10\x01\x12\x12\n" +
-	"\x0eRUNTIME_REMOTE\x10\x02*g\n" +
+	"\x0eRUNTIME_REMOTE\x10\x02\x12\x13\n" +
+	"\x0fRUNTIME_CONTENT\x10\x03*K\n" +
+	"\x06Origin\x12\x16\n" +
+	"\x12ORIGIN_UNSPECIFIED\x10\x00\x12\x13\n" +
+	"\x0fORIGIN_OFFICIAL\x10\x01\x12\x14\n" +
+	"\x10ORIGIN_COMMUNITY\x10\x02*g\n" +
 	"\n" +
 	"Permission\x12\x1a\n" +
 	"\x16PERMISSION_UNSPECIFIED\x10\x00\x12\x14\n" +
 	"\x10PERMISSION_ALLOW\x10\x01\x12\x12\n" +
 	"\x0ePERMISSION_ASK\x10\x02\x12\x13\n" +
-	"\x0fPERMISSION_DENY\x10\x03*^\n" +
+	"\x0fPERMISSION_DENY\x10\x03*t\n" +
 	"\x06Review\x12\x16\n" +
 	"\x12REVIEW_UNSPECIFIED\x10\x00\x12\x12\n" +
 	"\x0eREVIEW_PENDING\x10\x01\x12\x13\n" +
 	"\x0fREVIEW_APPROVED\x10\x02\x12\x13\n" +
-	"\x0fREVIEW_REJECTED\x10\x03*=\n" +
+	"\x0fREVIEW_REJECTED\x10\x03\x12\x14\n" +
+	"\x10REVIEW_WITHDRAWN\x10\x04*=\n" +
 	"\x05Scope\x12\x15\n" +
 	"\x11SCOPE_UNSPECIFIED\x10\x00\x12\x0e\n" +
 	"\n" +
@@ -1597,7 +2468,11 @@ const file_berth_plugin_v1_resources_proto_rawDesc = "" +
 	"\x13APPROVAL_STATE_DONE\x10\x03\x12\x1a\n" +
 	"\x16APPROVAL_STATE_EXPIRED\x10\x04\x12\x19\n" +
 	"\x15APPROVAL_STATE_FAILED\x10\x05\x12\x1c\n" +
-	"\x18APPROVAL_STATE_CANCELLED\x10\x06*o\n" +
+	"\x18APPROVAL_STATE_CANCELLED\x10\x06*]\n" +
+	"\vReportState\x12\x1c\n" +
+	"\x18REPORT_STATE_UNSPECIFIED\x10\x00\x12\x15\n" +
+	"\x11REPORT_STATE_OPEN\x10\x01\x12\x19\n" +
+	"\x15REPORT_STATE_RESOLVED\x10\x02*o\n" +
 	"\tAuthState\x12\x1a\n" +
 	"\x16AUTH_STATE_UNSPECIFIED\x10\x00\x12\x13\n" +
 	"\x0fAUTH_STATE_NONE\x10\x01\x12\x17\n" +
@@ -1616,64 +2491,83 @@ func file_berth_plugin_v1_resources_proto_rawDescGZIP() []byte {
 	return file_berth_plugin_v1_resources_proto_rawDescData
 }
 
-var file_berth_plugin_v1_resources_proto_enumTypes = make([]protoimpl.EnumInfo, 6)
-var file_berth_plugin_v1_resources_proto_msgTypes = make([]protoimpl.MessageInfo, 15)
+var file_berth_plugin_v1_resources_proto_enumTypes = make([]protoimpl.EnumInfo, 8)
+var file_berth_plugin_v1_resources_proto_msgTypes = make([]protoimpl.MessageInfo, 21)
 var file_berth_plugin_v1_resources_proto_goTypes = []any{
 	(Runtime)(0),                  // 0: berth.plugin.v1.Runtime
-	(Permission)(0),               // 1: berth.plugin.v1.Permission
-	(Review)(0),                   // 2: berth.plugin.v1.Review
-	(Scope)(0),                    // 3: berth.plugin.v1.Scope
-	(ApprovalState)(0),            // 4: berth.plugin.v1.ApprovalState
-	(AuthState)(0),                // 5: berth.plugin.v1.AuthState
-	(*Plugin)(nil),                // 6: berth.plugin.v1.Plugin
-	(*Version)(nil),               // 7: berth.plugin.v1.Version
-	(*Tool)(nil),                  // 8: berth.plugin.v1.Tool
-	(*Page)(nil),                  // 9: berth.plugin.v1.Page
-	(*CredentialSpec)(nil),        // 10: berth.plugin.v1.CredentialSpec
-	(*Install)(nil),               // 11: berth.plugin.v1.Install
-	(*Approval)(nil),              // 12: berth.plugin.v1.Approval
-	(*Source)(nil),                // 13: berth.plugin.v1.Source
-	(*AppPlugin)(nil),             // 14: berth.plugin.v1.AppPlugin
-	(*Options)(nil),               // 15: berth.plugin.v1.Options
-	nil,                           // 16: berth.plugin.v1.Plugin.SummariesEntry
-	nil,                           // 17: berth.plugin.v1.Page.TitlesEntry
-	nil,                           // 18: berth.plugin.v1.Install.ToolPermissionsEntry
-	nil,                           // 19: berth.plugin.v1.Install.AgentsEntry
-	nil,                           // 20: berth.plugin.v1.AppPlugin.ToolPermissionsEntry
-	(*timestamppb.Timestamp)(nil), // 21: google.protobuf.Timestamp
-	(*structpb.Struct)(nil),       // 22: google.protobuf.Struct
+	(Origin)(0),                   // 1: berth.plugin.v1.Origin
+	(Permission)(0),               // 2: berth.plugin.v1.Permission
+	(Review)(0),                   // 3: berth.plugin.v1.Review
+	(Scope)(0),                    // 4: berth.plugin.v1.Scope
+	(ApprovalState)(0),            // 5: berth.plugin.v1.ApprovalState
+	(ReportState)(0),              // 6: berth.plugin.v1.ReportState
+	(AuthState)(0),                // 7: berth.plugin.v1.AuthState
+	(*Plugin)(nil),                // 8: berth.plugin.v1.Plugin
+	(*PublisherInfo)(nil),         // 9: berth.plugin.v1.PublisherInfo
+	(*Version)(nil),               // 10: berth.plugin.v1.Version
+	(*ContentFile)(nil),           // 11: berth.plugin.v1.ContentFile
+	(*Finding)(nil),               // 12: berth.plugin.v1.Finding
+	(*Publisher)(nil),             // 13: berth.plugin.v1.Publisher
+	(*Report)(nil),                // 14: berth.plugin.v1.Report
+	(*Tool)(nil),                  // 15: berth.plugin.v1.Tool
+	(*Page)(nil),                  // 16: berth.plugin.v1.Page
+	(*CredentialSpec)(nil),        // 17: berth.plugin.v1.CredentialSpec
+	(*Install)(nil),               // 18: berth.plugin.v1.Install
+	(*Approval)(nil),              // 19: berth.plugin.v1.Approval
+	(*Source)(nil),                // 20: berth.plugin.v1.Source
+	(*AppPlugin)(nil),             // 21: berth.plugin.v1.AppPlugin
+	(*MarketSettings)(nil),        // 22: berth.plugin.v1.MarketSettings
+	(*Options)(nil),               // 23: berth.plugin.v1.Options
+	nil,                           // 24: berth.plugin.v1.Plugin.SummariesEntry
+	nil,                           // 25: berth.plugin.v1.Page.TitlesEntry
+	nil,                           // 26: berth.plugin.v1.Install.ToolPermissionsEntry
+	nil,                           // 27: berth.plugin.v1.Install.AgentsEntry
+	nil,                           // 28: berth.plugin.v1.AppPlugin.ToolPermissionsEntry
+	(*timestamppb.Timestamp)(nil), // 29: google.protobuf.Timestamp
+	(*structpb.Struct)(nil),       // 30: google.protobuf.Struct
 }
 var file_berth_plugin_v1_resources_proto_depIdxs = []int32{
 	0,  // 0: berth.plugin.v1.Plugin.runtime:type_name -> berth.plugin.v1.Runtime
-	16, // 1: berth.plugin.v1.Plugin.summaries:type_name -> berth.plugin.v1.Plugin.SummariesEntry
-	2,  // 2: berth.plugin.v1.Version.review:type_name -> berth.plugin.v1.Review
-	8,  // 3: berth.plugin.v1.Version.tools:type_name -> berth.plugin.v1.Tool
-	9,  // 4: berth.plugin.v1.Version.pages:type_name -> berth.plugin.v1.Page
-	10, // 5: berth.plugin.v1.Version.credentials:type_name -> berth.plugin.v1.CredentialSpec
-	21, // 6: berth.plugin.v1.Version.create_time:type_name -> google.protobuf.Timestamp
-	1,  // 7: berth.plugin.v1.Tool.permission:type_name -> berth.plugin.v1.Permission
-	17, // 8: berth.plugin.v1.Page.titles:type_name -> berth.plugin.v1.Page.TitlesEntry
-	3,  // 9: berth.plugin.v1.Install.scope:type_name -> berth.plugin.v1.Scope
-	22, // 10: berth.plugin.v1.Install.options:type_name -> google.protobuf.Struct
-	18, // 11: berth.plugin.v1.Install.tool_permissions:type_name -> berth.plugin.v1.Install.ToolPermissionsEntry
-	19, // 12: berth.plugin.v1.Install.agents:type_name -> berth.plugin.v1.Install.AgentsEntry
-	5,  // 13: berth.plugin.v1.Install.auth:type_name -> berth.plugin.v1.AuthState
-	21, // 14: berth.plugin.v1.Install.create_time:type_name -> google.protobuf.Timestamp
-	21, // 15: berth.plugin.v1.Install.update_time:type_name -> google.protobuf.Timestamp
-	4,  // 16: berth.plugin.v1.Approval.state:type_name -> berth.plugin.v1.ApprovalState
-	21, // 17: berth.plugin.v1.Approval.create_time:type_name -> google.protobuf.Timestamp
-	21, // 18: berth.plugin.v1.Approval.decide_time:type_name -> google.protobuf.Timestamp
-	21, // 19: berth.plugin.v1.Approval.expire_time:type_name -> google.protobuf.Timestamp
-	21, // 20: berth.plugin.v1.Source.sync_time:type_name -> google.protobuf.Timestamp
-	20, // 21: berth.plugin.v1.AppPlugin.tool_permissions:type_name -> berth.plugin.v1.AppPlugin.ToolPermissionsEntry
-	22, // 22: berth.plugin.v1.Options.values:type_name -> google.protobuf.Struct
-	1,  // 23: berth.plugin.v1.Install.ToolPermissionsEntry.value:type_name -> berth.plugin.v1.Permission
-	1,  // 24: berth.plugin.v1.AppPlugin.ToolPermissionsEntry.value:type_name -> berth.plugin.v1.Permission
-	25, // [25:25] is the sub-list for method output_type
-	25, // [25:25] is the sub-list for method input_type
-	25, // [25:25] is the sub-list for extension type_name
-	25, // [25:25] is the sub-list for extension extendee
-	0,  // [0:25] is the sub-list for field type_name
+	24, // 1: berth.plugin.v1.Plugin.summaries:type_name -> berth.plugin.v1.Plugin.SummariesEntry
+	9,  // 2: berth.plugin.v1.Plugin.publisher:type_name -> berth.plugin.v1.PublisherInfo
+	3,  // 3: berth.plugin.v1.Version.review:type_name -> berth.plugin.v1.Review
+	15, // 4: berth.plugin.v1.Version.tools:type_name -> berth.plugin.v1.Tool
+	16, // 5: berth.plugin.v1.Version.pages:type_name -> berth.plugin.v1.Page
+	17, // 6: berth.plugin.v1.Version.credentials:type_name -> berth.plugin.v1.CredentialSpec
+	29, // 7: berth.plugin.v1.Version.create_time:type_name -> google.protobuf.Timestamp
+	11, // 8: berth.plugin.v1.Version.files:type_name -> berth.plugin.v1.ContentFile
+	9,  // 9: berth.plugin.v1.Version.publisher:type_name -> berth.plugin.v1.PublisherInfo
+	29, // 10: berth.plugin.v1.Version.submit_time:type_name -> google.protobuf.Timestamp
+	29, // 11: berth.plugin.v1.Version.review_time:type_name -> google.protobuf.Timestamp
+	29, // 12: berth.plugin.v1.Publisher.create_time:type_name -> google.protobuf.Timestamp
+	29, // 13: berth.plugin.v1.Publisher.update_time:type_name -> google.protobuf.Timestamp
+	6,  // 14: berth.plugin.v1.Report.state:type_name -> berth.plugin.v1.ReportState
+	29, // 15: berth.plugin.v1.Report.create_time:type_name -> google.protobuf.Timestamp
+	29, // 16: berth.plugin.v1.Report.resolve_time:type_name -> google.protobuf.Timestamp
+	2,  // 17: berth.plugin.v1.Tool.permission:type_name -> berth.plugin.v1.Permission
+	25, // 18: berth.plugin.v1.Page.titles:type_name -> berth.plugin.v1.Page.TitlesEntry
+	4,  // 19: berth.plugin.v1.Install.scope:type_name -> berth.plugin.v1.Scope
+	30, // 20: berth.plugin.v1.Install.options:type_name -> google.protobuf.Struct
+	26, // 21: berth.plugin.v1.Install.tool_permissions:type_name -> berth.plugin.v1.Install.ToolPermissionsEntry
+	27, // 22: berth.plugin.v1.Install.agents:type_name -> berth.plugin.v1.Install.AgentsEntry
+	7,  // 23: berth.plugin.v1.Install.auth:type_name -> berth.plugin.v1.AuthState
+	29, // 24: berth.plugin.v1.Install.create_time:type_name -> google.protobuf.Timestamp
+	29, // 25: berth.plugin.v1.Install.update_time:type_name -> google.protobuf.Timestamp
+	8,  // 26: berth.plugin.v1.Install.plugin:type_name -> berth.plugin.v1.Plugin
+	5,  // 27: berth.plugin.v1.Approval.state:type_name -> berth.plugin.v1.ApprovalState
+	29, // 28: berth.plugin.v1.Approval.create_time:type_name -> google.protobuf.Timestamp
+	29, // 29: berth.plugin.v1.Approval.decide_time:type_name -> google.protobuf.Timestamp
+	29, // 30: berth.plugin.v1.Approval.expire_time:type_name -> google.protobuf.Timestamp
+	29, // 31: berth.plugin.v1.Source.sync_time:type_name -> google.protobuf.Timestamp
+	28, // 32: berth.plugin.v1.AppPlugin.tool_permissions:type_name -> berth.plugin.v1.AppPlugin.ToolPermissionsEntry
+	30, // 33: berth.plugin.v1.Options.values:type_name -> google.protobuf.Struct
+	2,  // 34: berth.plugin.v1.Install.ToolPermissionsEntry.value:type_name -> berth.plugin.v1.Permission
+	2,  // 35: berth.plugin.v1.AppPlugin.ToolPermissionsEntry.value:type_name -> berth.plugin.v1.Permission
+	36, // [36:36] is the sub-list for method output_type
+	36, // [36:36] is the sub-list for method input_type
+	36, // [36:36] is the sub-list for extension type_name
+	36, // [36:36] is the sub-list for extension extendee
+	0,  // [0:36] is the sub-list for field type_name
 }
 
 func init() { file_berth_plugin_v1_resources_proto_init() }
@@ -1686,8 +2580,8 @@ func file_berth_plugin_v1_resources_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_berth_plugin_v1_resources_proto_rawDesc), len(file_berth_plugin_v1_resources_proto_rawDesc)),
-			NumEnums:      6,
-			NumMessages:   15,
+			NumEnums:      8,
+			NumMessages:   21,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

@@ -54,14 +54,47 @@ class BerthClient(
 
     suspend fun openPage(input: OpenPageRequest): OpenPageResponse =
         http.request("POST", "/v1/installs/${segment(input.installId)}/pages/${segment(input.pageId)}:open", json(input, "installId", "pageId"))
+
+    suspend fun readPluginFile(input: ReadPluginFileRequest): ReadPluginFileResponse =
+        http.request("GET", "/v1/plugins/${segment(input.pluginId)}/file", json(input, "pluginId"))
+
+    suspend fun reportPlugin(input: ReportPluginRequest): JsonObject =
+        http.request("POST", "/v1/plugins/${segment(input.pluginId)}:report", json(input, "pluginId"))
+
+    suspend fun getPublisher(input: GetPublisherRequest = GetPublisherRequest()): GetPublisherResponse =
+        http.request("GET", "/v1/publisher", json(input))
+
+    suspend fun savePublisher(input: SavePublisherRequest = SavePublisherRequest()): Publisher =
+        http.request("PUT", "/v1/publisher", json(input))
+
+    suspend fun listSubmissions(input: ListSubmissionsRequest = ListSubmissionsRequest()): ListSubmissionsResponse =
+        http.request("GET", "/v1/publisher/submissions", json(input))
+
+    suspend fun checkSubmission(input: SubmitPluginRequest = SubmitPluginRequest()): CheckSubmissionResponse =
+        http.request("POST", "/v1/publisher/submissions:check", json(input))
+
+    suspend fun submitPlugin(input: SubmitPluginRequest = SubmitPluginRequest()): SubmitPluginResponse =
+        http.request("POST", "/v1/publisher/submissions", json(input))
+
+    suspend fun withdrawSubmission(input: WithdrawSubmissionRequest): Version =
+        http.request("POST", "/v1/publisher/submissions/${segment(input.pluginId)}/versions/${segment(input.version)}:withdraw", json(input, "pluginId", "version"))
 }
 
 @Serializable
-class ListPluginsRequest
+data class ListPluginsRequest(
+    val runtime: Runtime? = null,
+    val origin: Origin? = null,
+    val query: String? = null,
+    val pageSize: Int? = null,
+    val pageToken: String? = null,
+) {
+    override fun toString(): String = "ListPluginsRequest([redacted])"
+}
 
 @Serializable
 data class ListPluginsResponse(
     val plugins: List<Plugin>? = null,
+    val nextPageToken: String? = null,
 ) {
     override fun toString(): String = "ListPluginsResponse([redacted])"
 }
@@ -104,6 +137,7 @@ data class InstallPluginRequest(
     val options: JsonObject? = null,
     val disabled: Boolean? = null,
     val expectedVersion: String? = null,
+    val acceptScripts: Boolean? = null,
 ) {
     override fun toString(): String = "InstallPluginRequest([redacted])"
 }
@@ -126,6 +160,11 @@ data class Install(
     val revision: String? = null,
     val createTime: String? = null,
     val updateTime: String? = null,
+    val latestVersion: String? = null,
+    val updateAvailable: Boolean? = null,
+    val updateAddsScripts: Boolean? = null,
+    val usable: Boolean? = null,
+    val plugin: Plugin? = null,
 ) {
     override fun toString(): String = "Install([redacted])"
 }
@@ -141,6 +180,7 @@ data class UpdateInstallRequest(
     val agents: Map<String, Boolean>? = null,
     val clearAgents: List<String>? = null,
     val revision: String? = null,
+    val acceptScripts: Boolean? = null,
 ) {
     override fun toString(): String = "UpdateInstallRequest([redacted])"
 }
@@ -279,19 +319,111 @@ data class OpenPageResponse(
 }
 
 @Serializable
-data class Plugin(
-    val id: String? = null,
-    val `package`: String? = null,
-    val name: String? = null,
-    val runtime: Runtime? = null,
-    val kind: String? = null,
-    val summary: String? = null,
-    val summaries: Map<String, String>? = null,
-    val icon: String? = null,
-    val latestVersion: String? = null,
-    val sourceId: String? = null,
+data class ReadPluginFileRequest(
+    val pluginId: String,
+    val path: String? = null,
 ) {
-    override fun toString(): String = "Plugin([redacted])"
+    override fun toString(): String = "ReadPluginFileRequest([redacted])"
+}
+
+@Serializable
+data class ReadPluginFileResponse(
+    val path: String? = null,
+    val text: String? = null,
+    val truncated: Boolean? = null,
+) {
+    override fun toString(): String = "ReadPluginFileResponse([redacted])"
+}
+
+@Serializable
+data class ReportPluginRequest(
+    val pluginId: String,
+    val reason: String? = null,
+    val note: String? = null,
+) {
+    override fun toString(): String = "ReportPluginRequest([redacted])"
+}
+
+@Serializable
+class GetPublisherRequest
+
+@Serializable
+data class GetPublisherResponse(
+    val publisher: Publisher? = null,
+    val submissionsOpen: Boolean? = null,
+    val limits: PublisherLimits? = null,
+) {
+    override fun toString(): String = "GetPublisherResponse([redacted])"
+}
+
+@Serializable
+data class SavePublisherRequest(
+    val name: String? = null,
+) {
+    override fun toString(): String = "SavePublisherRequest([redacted])"
+}
+
+@Serializable
+data class Publisher(
+    val id: String? = null,
+    val appId: String? = null,
+    val userId: String? = null,
+    val official: Boolean? = null,
+    val verified: Boolean? = null,
+    val suspended: Boolean? = null,
+    val name: String? = null,
+    val createTime: String? = null,
+    val updateTime: String? = null,
+) {
+    override fun toString(): String = "Publisher([redacted])"
+}
+
+@Serializable
+class ListSubmissionsRequest
+
+@Serializable
+data class ListSubmissionsResponse(
+    val submissions: List<Submission>? = null,
+) {
+    override fun toString(): String = "ListSubmissionsResponse([redacted])"
+}
+
+@Serializable
+data class SubmitPluginRequest(
+    val pluginId: String? = null,
+    val name: String? = null,
+    val summary: String? = null,
+    val icon: String? = null,
+    val version: String? = null,
+    val releaseNote: String? = null,
+    val archive: String? = null,
+    val files: List<SubmissionFile>? = null,
+) {
+    override fun toString(): String = "SubmitPluginRequest([redacted])"
+}
+
+@Serializable
+data class CheckSubmissionResponse(
+    val findings: List<Finding>? = null,
+    val files: List<ContentFile>? = null,
+) {
+    override fun toString(): String = "CheckSubmissionResponse([redacted])"
+}
+
+@Serializable
+data class SubmitPluginResponse(
+    val version: Version? = null,
+    val findings: List<Finding>? = null,
+) {
+    override fun toString(): String = "SubmitPluginResponse([redacted])"
+}
+
+@Serializable
+data class WithdrawSubmissionRequest(
+    val pluginId: String,
+    val version: String,
+) {
+    override fun toString(): String = "WithdrawSubmissionRequest([redacted])"
 }
 
 @Serializable
@@ -309,8 +441,61 @@ data class Version(
     val network: List<String>? = null,
     val manifestJson: String? = null,
     val createTime: String? = null,
+    val files: List<ContentFile>? = null,
+    val hasScripts: Boolean? = null,
+    val digest: String? = null,
+    val releaseNote: String? = null,
+    val publisher: PublisherInfo? = null,
+    val submitTime: String? = null,
+    val reviewTime: String? = null,
 ) {
     override fun toString(): String = "Version([redacted])"
+}
+
+@Serializable
+@JvmInline
+value class Runtime(val name: String) {
+    override fun toString(): String = name
+
+    /** The values this version knows. A newer server may send others. */
+    companion object {
+        val RUNTIME_UNSPECIFIED = Runtime("RUNTIME_UNSPECIFIED")
+        val RUNTIME_HOSTED = Runtime("RUNTIME_HOSTED")
+        val RUNTIME_REMOTE = Runtime("RUNTIME_REMOTE")
+        val RUNTIME_CONTENT = Runtime("RUNTIME_CONTENT")
+    }
+}
+
+@Serializable
+@JvmInline
+value class Origin(val name: String) {
+    override fun toString(): String = name
+
+    /** The values this version knows. A newer server may send others. */
+    companion object {
+        val ORIGIN_UNSPECIFIED = Origin("ORIGIN_UNSPECIFIED")
+        val ORIGIN_OFFICIAL = Origin("ORIGIN_OFFICIAL")
+        val ORIGIN_COMMUNITY = Origin("ORIGIN_COMMUNITY")
+    }
+}
+
+@Serializable
+data class Plugin(
+    val id: String? = null,
+    val `package`: String? = null,
+    val name: String? = null,
+    val runtime: Runtime? = null,
+    val kind: String? = null,
+    val summary: String? = null,
+    val summaries: Map<String, String>? = null,
+    val icon: String? = null,
+    val latestVersion: String? = null,
+    val sourceId: String? = null,
+    val publisher: PublisherInfo? = null,
+    val hasScripts: Boolean? = null,
+    val suspended: Boolean? = null,
+) {
+    override fun toString(): String = "Plugin([redacted])"
 }
 
 @Serializable
@@ -383,16 +568,46 @@ data class Tool(
 }
 
 @Serializable
-@JvmInline
-value class Runtime(val name: String) {
-    override fun toString(): String = name
+data class PublisherLimits(
+    val maxPackageBytes: Int? = null,
+    val maxPluginsPerPublisher: Int? = null,
+    val maxPendingPerPublisher: Int? = null,
+) {
+    override fun toString(): String = "PublisherLimits([redacted])"
+}
 
-    /** The values this version knows. A newer server may send others. */
-    companion object {
-        val RUNTIME_UNSPECIFIED = Runtime("RUNTIME_UNSPECIFIED")
-        val RUNTIME_HOSTED = Runtime("RUNTIME_HOSTED")
-        val RUNTIME_REMOTE = Runtime("RUNTIME_REMOTE")
-    }
+@Serializable
+data class Submission(
+    val plugin: Plugin? = null,
+    val versions: List<Version>? = null,
+) {
+    override fun toString(): String = "Submission([redacted])"
+}
+
+@Serializable
+data class SubmissionFile(
+    val path: String? = null,
+    val data: String? = null,
+) {
+    override fun toString(): String = "SubmissionFile([redacted])"
+}
+
+@Serializable
+data class Finding(
+    val code: String? = null,
+    val path: String? = null,
+    val detail: String? = null,
+) {
+    override fun toString(): String = "Finding([redacted])"
+}
+
+@Serializable
+data class ContentFile(
+    val path: String? = null,
+    val size: Int? = null,
+    val sha256: String? = null,
+) {
+    override fun toString(): String = "ContentFile([redacted])"
 }
 
 @Serializable
@@ -406,6 +621,7 @@ value class Review(val name: String) {
         val REVIEW_PENDING = Review("REVIEW_PENDING")
         val REVIEW_APPROVED = Review("REVIEW_APPROVED")
         val REVIEW_REJECTED = Review("REVIEW_REJECTED")
+        val REVIEW_WITHDRAWN = Review("REVIEW_WITHDRAWN")
     }
 }
 
@@ -429,4 +645,14 @@ data class CredentialSpec(
     val env: String? = null,
 ) {
     override fun toString(): String = "CredentialSpec([redacted])"
+}
+
+@Serializable
+data class PublisherInfo(
+    val id: String? = null,
+    val name: String? = null,
+    val official: Boolean? = null,
+    val verified: Boolean? = null,
+) {
+    override fun toString(): String = "PublisherInfo([redacted])"
 }

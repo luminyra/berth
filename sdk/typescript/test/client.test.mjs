@@ -13,7 +13,7 @@ function recording(...responses) {
 }
 
 test('only the reviewed user methods are exposed', () => {
-  assert.equal(Object.getOwnPropertyNames(BerthClient.prototype).length - 1, 14)
+  assert.equal(Object.getOwnPropertyNames(BerthClient.prototype).length - 1, 22)
 })
 
 test('binds the HTTP path, body, credentials and abort signal', async () => {
@@ -37,6 +37,23 @@ test('binds the HTTP path, body, credentials and abort signal', async () => {
   }) })
   await assert.rejects(stuck.getPlugin({ pluginId: 'x/y' }, signal), { name: 'AbortError' })
   assert.ok(sent.aborted)
+})
+
+test('binds files, updates and submissions of content plugins', async () => {
+  const { options, calls } = recording()
+  const client = new BerthClient(options)
+  await client.listPlugins({ runtime: 'RUNTIME_CONTENT', origin: 'ORIGIN_COMMUNITY', query: 'a b', pageSize: 20 })
+  await client.readPluginFile({ pluginId: 'c-1', path: 'references/a b.md' })
+  await client.updateInstall({ installId: 'i', version: 'latest', acceptScripts: true })
+  await client.checkSubmission({ name: 'n', files: [{ path: 'SKILL.md', data: 'eA==' }] })
+  await client.withdrawSubmission({ pluginId: 'c-1', version: '1.0.0' })
+  assert.deepEqual(calls.map(call => [call.method, call.url.slice(baseUrl.length), call.body && JSON.parse(call.body)]), [
+    ['GET', 'v1/plugins?runtime=RUNTIME_CONTENT&origin=ORIGIN_COMMUNITY&query=a+b&pageSize=20', undefined],
+    ['GET', 'v1/plugins/c-1/file?path=references%2Fa+b.md', undefined],
+    ['PATCH', 'v1/installs/i', { version: 'latest', acceptScripts: true }],
+    ['POST', 'v1/publisher/submissions:check', { name: 'n', files: [{ path: 'SKILL.md', data: 'eA==' }] }],
+    ['POST', 'v1/publisher/submissions/c-1/versions/1.0.0:withdraw', {}],
+  ])
 })
 
 test('rejects service keys and reports HTTP errors', async () => {

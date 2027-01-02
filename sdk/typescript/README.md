@@ -1,6 +1,7 @@
 # @luminyra/berth
 
-Plugin catalog, installations, credentials, authorization, approvals, tools and pages.
+Plugin catalog, installations, credentials, authorization, approvals, tools and pages,
+and the submissions of users who write content plugins.
 Browser ES modules with TypeScript declarations and no runtime dependencies.
 
 ## Install

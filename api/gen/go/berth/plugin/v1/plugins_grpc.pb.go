@@ -22,6 +22,8 @@ const _ = grpc.SupportPackageIsVersion9
 const (
 	PluginService_ListPlugins_FullMethodName           = "/berth.plugin.v1.PluginService/ListPlugins"
 	PluginService_GetPlugin_FullMethodName             = "/berth.plugin.v1.PluginService/GetPlugin"
+	PluginService_ReadPluginFile_FullMethodName        = "/berth.plugin.v1.PluginService/ReadPluginFile"
+	PluginService_ReportPlugin_FullMethodName          = "/berth.plugin.v1.PluginService/ReportPlugin"
 	PluginService_ListInstalls_FullMethodName          = "/berth.plugin.v1.PluginService/ListInstalls"
 	PluginService_InstallPlugin_FullMethodName         = "/berth.plugin.v1.PluginService/InstallPlugin"
 	PluginService_UpdateInstall_FullMethodName         = "/berth.plugin.v1.PluginService/UpdateInstall"
@@ -47,19 +49,29 @@ const (
 // installs need the caller's organization role admin or owner to change.
 type PluginServiceClient interface {
 	// ListPlugins lists the plugins the caller's app allows, with an approved
-	// version.
+	// version. Content plugins are listed only when runtime asks for them.
 	ListPlugins(ctx context.Context, in *ListPluginsRequest, opts ...grpc.CallOption) (*ListPluginsResponse, error)
 	// GetPlugin returns a plugin the app allows and the version its users
 	// install.
 	GetPlugin(ctx context.Context, in *GetPluginRequest, opts ...grpc.CallOption) (*GetPluginResponse, error)
+	// ReadPluginFile returns a text file of the version of a content plugin
+	// that the app's users install.
+	ReadPluginFile(ctx context.Context, in *ReadPluginFileRequest, opts ...grpc.CallOption) (*ReadPluginFileResponse, error)
+	// ReportPlugin reports a plugin to the app's admins. Reporting it again
+	// while the caller's report is open changes nothing.
+	ReportPlugin(ctx context.Context, in *ReportPluginRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
 	// ListInstalls lists the caller's installs and, with organization set,
 	// the organization's.
 	ListInstalls(ctx context.Context, in *ListInstallsRequest, opts ...grpc.CallOption) (*ListInstallsResponse, error)
 	// InstallPlugin installs an allowed plugin for the caller or their
-	// organization. Installing it again returns the existing install.
+	// organization. Installing it again returns the existing install. A version
+	// with scripts needs accept_scripts, or it fails with
+	// BERTH_CONSENT_REQUIRED.
 	InstallPlugin(ctx context.Context, in *InstallPluginRequest, opts ...grpc.CallOption) (*Install, error)
 	// UpdateInstall changes what is set; fields left out stay. With revision
-	// set, it fails with BERTH_CONFLICT when the install changed since.
+	// set, it fails with BERTH_CONFLICT when the install changed since. Moving
+	// from a version without scripts to one with them needs accept_scripts, or
+	// it fails with BERTH_CONSENT_REQUIRED.
 	UpdateInstall(ctx context.Context, in *UpdateInstallRequest, opts ...grpc.CallOption) (*Install, error)
 	// UninstallPlugin removes an install, its credentials and its pending
 	// approvals.
@@ -117,6 +129,26 @@ func (c *pluginServiceClient) GetPlugin(ctx context.Context, in *GetPluginReques
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(GetPluginResponse)
 	err := c.cc.Invoke(ctx, PluginService_GetPlugin_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *pluginServiceClient) ReadPluginFile(ctx context.Context, in *ReadPluginFileRequest, opts ...grpc.CallOption) (*ReadPluginFileResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ReadPluginFileResponse)
+	err := c.cc.Invoke(ctx, PluginService_ReadPluginFile_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *pluginServiceClient) ReportPlugin(ctx context.Context, in *ReportPluginRequest, opts ...grpc.CallOption) (*emptypb.Empty, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(emptypb.Empty)
+	err := c.cc.Invoke(ctx, PluginService_ReportPlugin_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -254,19 +286,29 @@ func (c *pluginServiceClient) OpenPage(ctx context.Context, in *OpenPageRequest,
 // installs need the caller's organization role admin or owner to change.
 type PluginServiceServer interface {
 	// ListPlugins lists the plugins the caller's app allows, with an approved
-	// version.
+	// version. Content plugins are listed only when runtime asks for them.
 	ListPlugins(context.Context, *ListPluginsRequest) (*ListPluginsResponse, error)
 	// GetPlugin returns a plugin the app allows and the version its users
 	// install.
 	GetPlugin(context.Context, *GetPluginRequest) (*GetPluginResponse, error)
+	// ReadPluginFile returns a text file of the version of a content plugin
+	// that the app's users install.
+	ReadPluginFile(context.Context, *ReadPluginFileRequest) (*ReadPluginFileResponse, error)
+	// ReportPlugin reports a plugin to the app's admins. Reporting it again
+	// while the caller's report is open changes nothing.
+	ReportPlugin(context.Context, *ReportPluginRequest) (*emptypb.Empty, error)
 	// ListInstalls lists the caller's installs and, with organization set,
 	// the organization's.
 	ListInstalls(context.Context, *ListInstallsRequest) (*ListInstallsResponse, error)
 	// InstallPlugin installs an allowed plugin for the caller or their
-	// organization. Installing it again returns the existing install.
+	// organization. Installing it again returns the existing install. A version
+	// with scripts needs accept_scripts, or it fails with
+	// BERTH_CONSENT_REQUIRED.
 	InstallPlugin(context.Context, *InstallPluginRequest) (*Install, error)
 	// UpdateInstall changes what is set; fields left out stay. With revision
-	// set, it fails with BERTH_CONFLICT when the install changed since.
+	// set, it fails with BERTH_CONFLICT when the install changed since. Moving
+	// from a version without scripts to one with them needs accept_scripts, or
+	// it fails with BERTH_CONSENT_REQUIRED.
 	UpdateInstall(context.Context, *UpdateInstallRequest) (*Install, error)
 	// UninstallPlugin removes an install, its credentials and its pending
 	// approvals.
@@ -315,6 +357,12 @@ func (UnimplementedPluginServiceServer) ListPlugins(context.Context, *ListPlugin
 }
 func (UnimplementedPluginServiceServer) GetPlugin(context.Context, *GetPluginRequest) (*GetPluginResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method GetPlugin not implemented")
+}
+func (UnimplementedPluginServiceServer) ReadPluginFile(context.Context, *ReadPluginFileRequest) (*ReadPluginFileResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method ReadPluginFile not implemented")
+}
+func (UnimplementedPluginServiceServer) ReportPlugin(context.Context, *ReportPluginRequest) (*emptypb.Empty, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method ReportPlugin not implemented")
 }
 func (UnimplementedPluginServiceServer) ListInstalls(context.Context, *ListInstallsRequest) (*ListInstallsResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method ListInstalls not implemented")
@@ -405,6 +453,42 @@ func _PluginService_GetPlugin_Handler(srv interface{}, ctx context.Context, dec 
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(PluginServiceServer).GetPlugin(ctx, req.(*GetPluginRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _PluginService_ReadPluginFile_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ReadPluginFileRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(PluginServiceServer).ReadPluginFile(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: PluginService_ReadPluginFile_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(PluginServiceServer).ReadPluginFile(ctx, req.(*ReadPluginFileRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _PluginService_ReportPlugin_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ReportPluginRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(PluginServiceServer).ReportPlugin(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: PluginService_ReportPlugin_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(PluginServiceServer).ReportPlugin(ctx, req.(*ReportPluginRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -639,6 +723,14 @@ var PluginService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "GetPlugin",
 			Handler:    _PluginService_GetPlugin_Handler,
+		},
+		{
+			MethodName: "ReadPluginFile",
+			Handler:    _PluginService_ReadPluginFile_Handler,
+		},
+		{
+			MethodName: "ReportPlugin",
+			Handler:    _PluginService_ReportPlugin_Handler,
 		},
 		{
 			MethodName: "ListInstalls",

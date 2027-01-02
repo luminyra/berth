@@ -34,6 +34,18 @@ func RegisterAdminServiceTrans(gw *rest.Gateway, impl AdminServiceServer) error 
 			rest.Unary("POST /v1/admin/app/approvals/{approval_id}:decide", client.DecideAppApproval, rest.Body("*")),
 			rest.Unary("POST /v1/admin/app/events", client.PublishEvent, rest.Body("*")),
 			rest.Unary("GET /v1/admin/app/audit", client.ListAudit),
+			rest.Unary("GET /v1/admin/app/submissions", client.ListAppSubmissions),
+			rest.Unary("GET /v1/admin/app/submissions/{plugin_id}/versions/{version}", client.GetAppSubmission),
+			rest.Unary("GET /v1/admin/app/submissions/{plugin_id}/versions/{version}/file", client.ReadSubmissionFile),
+			rest.Unary("POST /v1/admin/app/submissions/{plugin_id}/versions/{version}:review", client.ReviewSubmission, rest.Body("*")),
+			rest.Unary("POST /v1/admin/app/official", client.PublishOfficial, rest.Body("*")),
+			rest.Unary("GET /v1/admin/app/publishers", client.ListPublishers),
+			rest.Unary("PATCH /v1/admin/app/publishers/{publisher_id}", client.UpdatePublisher, rest.Body("*")),
+			rest.Unary("POST /v1/admin/app/content/{plugin_id}:suspend", client.SuspendPlugin, rest.Body("*")),
+			rest.Unary("GET /v1/admin/app/reports", client.ListReports),
+			rest.Unary("POST /v1/admin/app/reports/{report_id}:resolve", client.ResolveReport, rest.Body("*")),
+			rest.Unary("GET /v1/admin/app/market", client.GetMarketSettings),
+			rest.Unary("PUT /v1/admin/app/market", client.SetMarketSettings, rest.Body("settings")),
 		},
 	})
 }

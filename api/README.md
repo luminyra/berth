@@ -2,7 +2,7 @@
 
 The contract of [berth](https://github.com/luminyra/berth), shared by its server and the backends that call it:
 
-- `proto`: `berth.plugin.v1.PluginService` for an app's users, `BridgeService` for plugin pages, and `AdminService` for operators and the apps' backends, with their HTTP bindings.
+- `proto`: `berth.plugin.v1.PluginService` for an app's users, `PublisherService` for those of them who write content plugins, `BridgeService` for plugin pages, and `AdminService` for operators and the apps' backends, with their HTTP bindings.
 - `gen/go`: the generated Go, `pluginv1`.
 
 ```sh

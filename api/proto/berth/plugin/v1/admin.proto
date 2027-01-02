@@ -3,6 +3,7 @@ syntax = "proto3";
 package berth.plugin.v1;
 
 import "berth/plugin/v1/plugins.proto";
+import "berth/plugin/v1/publishers.proto";
 import "berth/plugin/v1/resources.proto";
 import "google/api/annotations.proto";
 import "google/protobuf/empty.proto";
@@ -16,7 +17,8 @@ option go_package = "github.com/luminyra/berth/api/gen/go/berth/plugin/v1;plugin
 // (operator_keys, scope berth.operator) runs the market: its registry
 // sources, versions and reviews, for every app berth serves. An app's admin
 // key (apps[].admin_keys, scope berth.admin) decides what that app's users
-// may install, and reads its approvals and audit trail.
+// may install, publishes and reviews the app's own content plugins, and reads
+// its approvals and audit trail.
 service AdminService {
   // AddSource adds a registry.json that berth syncs.
   rpc AddSource(AddSourceRequest) returns (Source) {
@@ -136,6 +138,107 @@ service AdminService {
   // ListAudit pages through the app's audit trail, newest first.
   rpc ListAudit(ListAuditRequest) returns (ListAuditResponse) {
     option (google.api.http) = {get: "/v1/admin/app/audit"};
+    option (trans.v1.access) = {scopes: "berth.admin"};
+  }
+
+  // ListAppSubmissions lists the submitted versions of the app's content
+  // plugins, newest first.
+  rpc ListAppSubmissions(ListAppSubmissionsRequest) returns (ListAppSubmissionsResponse) {
+    option (google.api.http) = {get: "/v1/admin/app/submissions"};
+    option (trans.v1.access) = {scopes: "berth.admin"};
+  }
+
+  // GetAppSubmission returns a submitted version with what it is compared
+  // to, the newest approved version.
+  rpc GetAppSubmission(GetAppSubmissionRequest) returns (AppSubmission) {
+    option (google.api.http) = {get: "/v1/admin/app/submissions/{plugin_id}/versions/{version}"};
+    option (trans.v1.access) = {scopes: "berth.admin"};
+  }
+
+  // ReadSubmissionFile returns a file of any version of the app's content
+  // plugins.
+  rpc ReadSubmissionFile(ReadSubmissionFileRequest) returns (ReadSubmissionFileResponse) {
+    option (google.api.http) = {get: "/v1/admin/app/submissions/{plugin_id}/versions/{version}/file"};
+    option (trans.v1.access) = {scopes: "berth.admin"};
+  }
+
+  // ReviewSubmission approves or rejects a version. Rejecting an approved one
+  // stops its installs. It fails with BERTH_CONFLICT when digest is not the
+  // version's, or its review is not expected_review since someone else
+  // reviewed it meanwhile.
+  rpc ReviewSubmission(ReviewSubmissionRequest) returns (Version) {
+    option (google.api.http) = {
+      post: "/v1/admin/app/submissions/{plugin_id}/versions/{version}:review"
+      body: "*"
+    };
+    option (trans.v1.access) = {scopes: "berth.admin"};
+  }
+
+  // PublishOfficial submits a version of a plugin of the app's own publisher,
+  // which it creates when there is none. It is reviewed like any other.
+  rpc PublishOfficial(PublishOfficialRequest) returns (SubmitPluginResponse) {
+    option (google.api.http) = {
+      post: "/v1/admin/app/official"
+      body: "*"
+    };
+    option (trans.v1.access) = {scopes: "berth.admin"};
+  }
+
+  // ListPublishers lists the app's publishers, newest first.
+  rpc ListPublishers(ListPublishersRequest) returns (ListPublishersResponse) {
+    option (google.api.http) = {get: "/v1/admin/app/publishers"};
+    option (trans.v1.access) = {scopes: "berth.admin"};
+  }
+
+  // UpdatePublisher verifies or suspends a community publisher; fields left
+  // out stay. Suspending it stops every install of its plugins. It fails with
+  // BERTH_CONFLICT when the publisher is not called expected_name.
+  rpc UpdatePublisher(UpdatePublisherRequest) returns (Publisher) {
+    option (google.api.http) = {
+      patch: "/v1/admin/app/publishers/{publisher_id}"
+      body: "*"
+    };
+    option (trans.v1.access) = {scopes: "berth.admin"};
+  }
+
+  // SuspendPlugin suspends a content plugin of the app, which stops every
+  // install of it, or lifts that.
+  rpc SuspendPlugin(SuspendPluginRequest) returns (Plugin) {
+    option (google.api.http) = {
+      post: "/v1/admin/app/content/{plugin_id}:suspend"
+      body: "*"
+    };
+    option (trans.v1.access) = {scopes: "berth.admin"};
+  }
+
+  // ListReports lists what the app's users reported, newest first.
+  rpc ListReports(ListReportsRequest) returns (ListReportsResponse) {
+    option (google.api.http) = {get: "/v1/admin/app/reports"};
+    option (trans.v1.access) = {scopes: "berth.admin"};
+  }
+
+  // ResolveReport closes an open report. It changes nothing else.
+  rpc ResolveReport(ResolveReportRequest) returns (Report) {
+    option (google.api.http) = {
+      post: "/v1/admin/app/reports/{report_id}:resolve"
+      body: "*"
+    };
+    option (trans.v1.access) = {scopes: "berth.admin"};
+  }
+
+  rpc GetMarketSettings(GetMarketSettingsRequest) returns (MarketSettings) {
+    option (google.api.http) = {get: "/v1/admin/app/market"};
+    option (trans.v1.access) = {scopes: "berth.admin"};
+  }
+
+  // SetMarketSettings replaces the app's settings. A limit of 0 is its
+  // default. It fails with BERTH_CONFLICT when revision is not the one that
+  // the settings have.
+  rpc SetMarketSettings(SetMarketSettingsRequest) returns (MarketSettings) {
+    option (google.api.http) = {
+      put: "/v1/admin/app/market"
+      body: "settings"
+    };
     option (trans.v1.access) = {scopes: "berth.admin"};
   }
 }
@@ -285,4 +388,139 @@ message PublishEventResponse {
   // How many installs it was queued for.
   int32 queued = 1;
   string id = 2;
+}
+
+message ListAppSubmissionsRequest {
+  // Only this state; unspecified lists every state.
+  Review review = 1;
+  // next_page_token of the page before, with the same filter.
+  string page_token = 2;
+}
+
+message ListAppSubmissionsResponse {
+  repeated AppSubmission submissions = 1;
+  // Empty on the last page.
+  string next_page_token = 2;
+}
+
+// AppSubmission is a submitted version as an app's admin reviews it.
+message AppSubmission {
+  // The plugin as this version describes it: the name, summary and icon that
+  // approving it would publish.
+  Plugin plugin = 1;
+  Version version = 2;
+  // The newest approved version other than this one, unset when there is
+  // none. Only GetAppSubmission fills it.
+  Version previous = 3;
+}
+
+message GetAppSubmissionRequest {
+  string plugin_id = 1;
+  string version = 2;
+}
+
+message ReadSubmissionFileRequest {
+  string plugin_id = 1;
+  string version = 2;
+  // One of the version's files.
+  string path = 3;
+}
+
+message ReadSubmissionFileResponse {
+  string path = 1;
+  // The whole text of a text file.
+  string text = 2;
+  // The bytes of any other.
+  bytes data = 3;
+}
+
+message ReviewSubmissionRequest {
+  string plugin_id = 1;
+  string version = 2;
+  // REVIEW_APPROVED or REVIEW_REJECTED.
+  Review review = 3;
+  // For the publisher. A rejection needs one.
+  string note = 4;
+  // The digest of the version that was looked at.
+  string digest = 5;
+  // Its review when it was looked at. Unspecified is pending, so that taking
+  // back an approved version has to say so.
+  Review expected_review = 6;
+}
+
+// PublishOfficialRequest is SubmitPluginRequest for the app's own publisher.
+message PublishOfficialRequest {
+  // The admin's choice for a new plugin: "o-" and then up to 30 lowercase
+  // letters, digits and hyphens. No plugin of the platform gets such an ID.
+  // Required.
+  string plugin_id = 1;
+  string name = 2;
+  // A one-line summary.
+  string summary = 3;
+  // A data: URL of a PNG or WebP image of at most 64 KiB, or empty.
+  string icon = 4;
+  // A semantic version above every earlier one of the plugin.
+  string version = 5;
+  // What is new in it.
+  string release_note = 6;
+  // The package as a .zip or .tgz, or its files one by one: exactly one of
+  // the two.
+  bytes archive = 7;
+  repeated SubmissionFile files = 8;
+  // The name of the official publisher. Required while the app has none, and
+  // ignored afterwards.
+  string publisher_name = 9;
+}
+
+message ListPublishersRequest {
+  // next_page_token of the page before.
+  string page_token = 1;
+}
+
+message ListPublishersResponse {
+  repeated Publisher publishers = 1;
+  // Empty on the last page.
+  string next_page_token = 2;
+}
+
+message UpdatePublisherRequest {
+  string publisher_id = 1;
+  optional bool verified = 2;
+  optional bool suspended = 3;
+  // Why, for the audit trail.
+  string reason = 4;
+  // The name that was looked at. Needed to verify.
+  string expected_name = 5;
+}
+
+message SuspendPluginRequest {
+  string plugin_id = 1;
+  // False lifts the suspension.
+  bool suspended = 2;
+  // Why, for the audit trail and the publisher.
+  string reason = 3;
+}
+
+message ListReportsRequest {
+  // Only this state; unspecified lists every state.
+  ReportState state = 1;
+  // next_page_token of the page before, with the same filter.
+  string page_token = 2;
+}
+
+message ListReportsResponse {
+  repeated Report reports = 1;
+  // Empty on the last page.
+  string next_page_token = 2;
+}
+
+message ResolveReportRequest {
+  string report_id = 1;
+  string note = 2;
+}
+
+message GetMarketSettingsRequest {}
+
+message SetMarketSettingsRequest {
+  MarketSettings settings = 1;
 }

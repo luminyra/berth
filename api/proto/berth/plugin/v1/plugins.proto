@@ -18,7 +18,7 @@ option go_package = "github.com/luminyra/berth/api/gen/go/berth/plugin/v1;plugin
 // installs need the caller's organization role admin or owner to change.
 service PluginService {
   // ListPlugins lists the plugins the caller's app allows, with an approved
-  // version.
+  // version. Content plugins are listed only when runtime asks for them.
   rpc ListPlugins(ListPluginsRequest) returns (ListPluginsResponse) {
     option (google.api.http) = {get: "/v1/plugins"};
     option (trans.v1.access) = {};
@@ -31,6 +31,23 @@ service PluginService {
     option (trans.v1.access) = {};
   }
 
+  // ReadPluginFile returns a text file of the version of a content plugin
+  // that the app's users install.
+  rpc ReadPluginFile(ReadPluginFileRequest) returns (ReadPluginFileResponse) {
+    option (google.api.http) = {get: "/v1/plugins/{plugin_id}/file"};
+    option (trans.v1.access) = {};
+  }
+
+  // ReportPlugin reports a plugin to the app's admins. Reporting it again
+  // while the caller's report is open changes nothing.
+  rpc ReportPlugin(ReportPluginRequest) returns (google.protobuf.Empty) {
+    option (google.api.http) = {
+      post: "/v1/plugins/{plugin_id}:report"
+      body: "*"
+    };
+    option (trans.v1.access) = {};
+  }
+
   // ListInstalls lists the caller's installs and, with organization set,
   // the organization's.
   rpc ListInstalls(ListInstallsRequest) returns (ListInstallsResponse) {
@@ -39,7 +56,9 @@ service PluginService {
   }
 
   // InstallPlugin installs an allowed plugin for the caller or their
-  // organization. Installing it again returns the existing install.
+  // organization. Installing it again returns the existing install. A version
+  // with scripts needs accept_scripts, or it fails with
+  // BERTH_CONSENT_REQUIRED.
   rpc InstallPlugin(InstallPluginRequest) returns (Install) {
     option (google.api.http) = {
       post: "/v1/installs"
@@ -49,7 +68,9 @@ service PluginService {
   }
 
   // UpdateInstall changes what is set; fields left out stay. With revision
-  // set, it fails with BERTH_CONFLICT when the install changed since.
+  // set, it fails with BERTH_CONFLICT when the install changed since. Moving
+  // from a version without scripts to one with them needs accept_scripts, or
+  // it fails with BERTH_CONSENT_REQUIRED.
   rpc UpdateInstall(UpdateInstallRequest) returns (Install) {
     option (google.api.http) = {
       patch: "/v1/installs/{install_id}"
@@ -142,10 +163,24 @@ service PluginService {
   }
 }
 
-message ListPluginsRequest {}
+message ListPluginsRequest {
+  // Only plugins of this runtime. Unspecified lists all but content plugins,
+  // which older clients do not know.
+  Runtime runtime = 1;
+  // Only plugins of such a publisher.
+  Origin origin = 2;
+  // Only plugins whose name or summary contains it.
+  string query = 3;
+  // At most 100. 0 is 50 for content plugins, and all of the others.
+  int32 page_size = 4;
+  // next_page_token of the page before, with the other fields unchanged.
+  string page_token = 5;
+}
 
 message ListPluginsResponse {
   repeated Plugin plugins = 1;
+  // Empty on the last page.
+  string next_page_token = 2;
 }
 
 message GetPluginRequest {
@@ -159,6 +194,26 @@ message GetPluginResponse {
   // Older HTTP gateways discard unknown fields. Check this before relying
   // on InstallPluginRequest.expected_version.
   bool checks_expected_version = 3;
+}
+
+message ReadPluginFileRequest {
+  string plugin_id = 1;
+  // One of the version's files.
+  string path = 2;
+}
+
+message ReadPluginFileResponse {
+  string path = 1;
+  string text = 2;
+  // The file goes on after text.
+  bool truncated = 3;
+}
+
+message ReportPluginRequest {
+  string plugin_id = 1;
+  // malicious, privacy, infringement, broken or other.
+  string reason = 2;
+  string note = 3;
 }
 
 message ListInstallsRequest {
@@ -182,6 +237,8 @@ message InstallPluginRequest {
   // Reject the install if the offered version changed since review.
   // Empty preserves the original behavior of installing the current offer.
   string expected_version = 6;
+  // The user agreed that the plugin brings scripts.
+  bool accept_scripts = 7;
 }
 
 message UpdateInstallRequest {
@@ -200,6 +257,8 @@ message UpdateInstallRequest {
   repeated string clear_agents = 8;
   // The revision the change is based on; 0 skips the check.
   int64 revision = 9;
+  // The user agreed that the version brings scripts.
+  bool accept_scripts = 10;
 }
 
 message UninstallPluginRequest {

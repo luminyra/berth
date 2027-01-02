@@ -73,13 +73,55 @@ export class BerthClient {
     const { installId, pageId, ...rest } = input
     return this.#http.request('POST', `/v1/installs/${segment(installId)}/pages/${segment(pageId)}:open`, rest, { signal })
   }
+
+  readPluginFile(input: Berth.ReadPluginFileRequest, signal?: AbortSignal): Promise<Berth.ReadPluginFileResponse> {
+    const { pluginId, ...rest } = input
+    return this.#http.request('GET', `/v1/plugins/${segment(pluginId)}/file`, rest, { signal })
+  }
+
+  reportPlugin(input: Berth.ReportPluginRequest, signal?: AbortSignal): Promise<Record<string, never>> {
+    const { pluginId, ...rest } = input
+    return this.#http.request('POST', `/v1/plugins/${segment(pluginId)}:report`, rest, { signal })
+  }
+
+  getPublisher(input: Berth.GetPublisherRequest = {}, signal?: AbortSignal): Promise<Berth.GetPublisherResponse> {
+    return this.#http.request('GET', `/v1/publisher`, input, { signal })
+  }
+
+  savePublisher(input: Berth.SavePublisherRequest = {}, signal?: AbortSignal): Promise<Berth.Publisher> {
+    return this.#http.request('PUT', `/v1/publisher`, input, { signal })
+  }
+
+  listSubmissions(input: Berth.ListSubmissionsRequest = {}, signal?: AbortSignal): Promise<Berth.ListSubmissionsResponse> {
+    return this.#http.request('GET', `/v1/publisher/submissions`, input, { signal })
+  }
+
+  checkSubmission(input: Berth.SubmitPluginRequest = {}, signal?: AbortSignal): Promise<Berth.CheckSubmissionResponse> {
+    return this.#http.request('POST', `/v1/publisher/submissions:check`, input, { signal })
+  }
+
+  submitPlugin(input: Berth.SubmitPluginRequest = {}, signal?: AbortSignal): Promise<Berth.SubmitPluginResponse> {
+    return this.#http.request('POST', `/v1/publisher/submissions`, input, { signal })
+  }
+
+  withdrawSubmission(input: Berth.WithdrawSubmissionRequest, signal?: AbortSignal): Promise<Berth.Version> {
+    const { pluginId, version, ...rest } = input
+    return this.#http.request('POST', `/v1/publisher/submissions/${segment(pluginId)}/versions/${segment(version)}:withdraw`, rest, { signal })
+  }
 }
 
 export namespace Berth {
-  export type ListPluginsRequest = Record<string, never>
+  export interface ListPluginsRequest {
+    runtime?: Runtime
+    origin?: Origin
+    query?: string
+    pageSize?: number
+    pageToken?: string
+  }
 
   export interface ListPluginsResponse {
     plugins?: Plugin[]
+    nextPageToken?: string
   }
 
   export interface GetPluginRequest {
@@ -107,6 +149,7 @@ export namespace Berth {
     options?: Record<string, unknown>
     disabled?: boolean
     expectedVersion?: string
+    acceptScripts?: boolean
   }
 
   export interface Install {
@@ -126,6 +169,11 @@ export namespace Berth {
     revision?: string
     createTime?: string
     updateTime?: string
+    latestVersion?: string
+    updateAvailable?: boolean
+    updateAddsScripts?: boolean
+    usable?: boolean
+    plugin?: Plugin
   }
 
   export interface UpdateInstallRequest {
@@ -138,6 +186,7 @@ export namespace Berth {
     agents?: Record<string, boolean>
     clearAgents?: string[]
     revision?: string
+    acceptScripts?: boolean
   }
 
   export interface UninstallPluginRequest {
@@ -231,17 +280,77 @@ export namespace Berth {
     options?: Record<string, unknown>
   }
 
-  export interface Plugin {
-    id?: string
-    package?: string
+  export interface ReadPluginFileRequest {
+    pluginId: string
+    path?: string
+  }
+
+  export interface ReadPluginFileResponse {
+    path?: string
+    text?: string
+    truncated?: boolean
+  }
+
+  export interface ReportPluginRequest {
+    pluginId: string
+    reason?: string
+    note?: string
+  }
+
+  export type GetPublisherRequest = Record<string, never>
+
+  export interface GetPublisherResponse {
+    publisher?: Publisher
+    submissionsOpen?: boolean
+    limits?: PublisherLimits
+  }
+
+  export interface SavePublisherRequest {
     name?: string
-    runtime?: Runtime
-    kind?: string
+  }
+
+  export interface Publisher {
+    id?: string
+    appId?: string
+    userId?: string
+    official?: boolean
+    verified?: boolean
+    suspended?: boolean
+    name?: string
+    createTime?: string
+    updateTime?: string
+  }
+
+  export type ListSubmissionsRequest = Record<string, never>
+
+  export interface ListSubmissionsResponse {
+    submissions?: Submission[]
+  }
+
+  export interface SubmitPluginRequest {
+    pluginId?: string
+    name?: string
     summary?: string
-    summaries?: Record<string, string>
     icon?: string
-    latestVersion?: string
-    sourceId?: string
+    version?: string
+    releaseNote?: string
+    archive?: string
+    files?: SubmissionFile[]
+  }
+
+  export interface CheckSubmissionResponse {
+    findings?: Finding[]
+    files?: ContentFile[]
+  }
+
+  export interface SubmitPluginResponse {
+    version?: Version
+    findings?: Finding[]
+  }
+
+  export interface WithdrawSubmissionRequest {
+    pluginId: string
+    version: string
   }
 
   export interface Version {
@@ -258,6 +367,33 @@ export namespace Berth {
     network?: string[]
     manifestJson?: string
     createTime?: string
+    files?: ContentFile[]
+    hasScripts?: boolean
+    digest?: string
+    releaseNote?: string
+    publisher?: PublisherInfo
+    submitTime?: string
+    reviewTime?: string
+  }
+
+  export type Runtime = 'RUNTIME_UNSPECIFIED' | 'RUNTIME_HOSTED' | 'RUNTIME_REMOTE' | 'RUNTIME_CONTENT'
+
+  export type Origin = 'ORIGIN_UNSPECIFIED' | 'ORIGIN_OFFICIAL' | 'ORIGIN_COMMUNITY'
+
+  export interface Plugin {
+    id?: string
+    package?: string
+    name?: string
+    runtime?: Runtime
+    kind?: string
+    summary?: string
+    summaries?: Record<string, string>
+    icon?: string
+    latestVersion?: string
+    sourceId?: string
+    publisher?: PublisherInfo
+    hasScripts?: boolean
+    suspended?: boolean
   }
 
   export type Scope = 'SCOPE_UNSPECIFIED' | 'SCOPE_USER' | 'SCOPE_ORG'
@@ -276,9 +412,35 @@ export namespace Berth {
     readOnly?: boolean
   }
 
-  export type Runtime = 'RUNTIME_UNSPECIFIED' | 'RUNTIME_HOSTED' | 'RUNTIME_REMOTE'
+  export interface PublisherLimits {
+    maxPackageBytes?: number
+    maxPluginsPerPublisher?: number
+    maxPendingPerPublisher?: number
+  }
 
-  export type Review = 'REVIEW_UNSPECIFIED' | 'REVIEW_PENDING' | 'REVIEW_APPROVED' | 'REVIEW_REJECTED'
+  export interface Submission {
+    plugin?: Plugin
+    versions?: Version[]
+  }
+
+  export interface SubmissionFile {
+    path?: string
+    data?: string
+  }
+
+  export interface Finding {
+    code?: string
+    path?: string
+    detail?: string
+  }
+
+  export interface ContentFile {
+    path?: string
+    size?: number
+    sha256?: string
+  }
+
+  export type Review = 'REVIEW_UNSPECIFIED' | 'REVIEW_PENDING' | 'REVIEW_APPROVED' | 'REVIEW_REJECTED' | 'REVIEW_WITHDRAWN'
 
   export interface Page {
     id?: string
@@ -294,5 +456,12 @@ export namespace Berth {
     kind?: string
     required?: boolean
     env?: string
+  }
+
+  export interface PublisherInfo {
+    id?: string
+    name?: string
+    official?: boolean
+    verified?: boolean
   }
 }

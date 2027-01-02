@@ -20,21 +20,33 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	AdminService_AddSource_FullMethodName         = "/berth.plugin.v1.AdminService/AddSource"
-	AdminService_ListSources_FullMethodName       = "/berth.plugin.v1.AdminService/ListSources"
-	AdminService_RemoveSource_FullMethodName      = "/berth.plugin.v1.AdminService/RemoveSource"
-	AdminService_SyncSource_FullMethodName        = "/berth.plugin.v1.AdminService/SyncSource"
-	AdminService_ImportPackage_FullMethodName     = "/berth.plugin.v1.AdminService/ImportPackage"
-	AdminService_AddRemotePlugin_FullMethodName   = "/berth.plugin.v1.AdminService/AddRemotePlugin"
-	AdminService_ListVersions_FullMethodName      = "/berth.plugin.v1.AdminService/ListVersions"
-	AdminService_ReviewVersion_FullMethodName     = "/berth.plugin.v1.AdminService/ReviewVersion"
-	AdminService_ListCatalog_FullMethodName       = "/berth.plugin.v1.AdminService/ListCatalog"
-	AdminService_SetAppPlugin_FullMethodName      = "/berth.plugin.v1.AdminService/SetAppPlugin"
-	AdminService_ListAppPlugins_FullMethodName    = "/berth.plugin.v1.AdminService/ListAppPlugins"
-	AdminService_ListAppApprovals_FullMethodName  = "/berth.plugin.v1.AdminService/ListAppApprovals"
-	AdminService_DecideAppApproval_FullMethodName = "/berth.plugin.v1.AdminService/DecideAppApproval"
-	AdminService_PublishEvent_FullMethodName      = "/berth.plugin.v1.AdminService/PublishEvent"
-	AdminService_ListAudit_FullMethodName         = "/berth.plugin.v1.AdminService/ListAudit"
+	AdminService_AddSource_FullMethodName          = "/berth.plugin.v1.AdminService/AddSource"
+	AdminService_ListSources_FullMethodName        = "/berth.plugin.v1.AdminService/ListSources"
+	AdminService_RemoveSource_FullMethodName       = "/berth.plugin.v1.AdminService/RemoveSource"
+	AdminService_SyncSource_FullMethodName         = "/berth.plugin.v1.AdminService/SyncSource"
+	AdminService_ImportPackage_FullMethodName      = "/berth.plugin.v1.AdminService/ImportPackage"
+	AdminService_AddRemotePlugin_FullMethodName    = "/berth.plugin.v1.AdminService/AddRemotePlugin"
+	AdminService_ListVersions_FullMethodName       = "/berth.plugin.v1.AdminService/ListVersions"
+	AdminService_ReviewVersion_FullMethodName      = "/berth.plugin.v1.AdminService/ReviewVersion"
+	AdminService_ListCatalog_FullMethodName        = "/berth.plugin.v1.AdminService/ListCatalog"
+	AdminService_SetAppPlugin_FullMethodName       = "/berth.plugin.v1.AdminService/SetAppPlugin"
+	AdminService_ListAppPlugins_FullMethodName     = "/berth.plugin.v1.AdminService/ListAppPlugins"
+	AdminService_ListAppApprovals_FullMethodName   = "/berth.plugin.v1.AdminService/ListAppApprovals"
+	AdminService_DecideAppApproval_FullMethodName  = "/berth.plugin.v1.AdminService/DecideAppApproval"
+	AdminService_PublishEvent_FullMethodName       = "/berth.plugin.v1.AdminService/PublishEvent"
+	AdminService_ListAudit_FullMethodName          = "/berth.plugin.v1.AdminService/ListAudit"
+	AdminService_ListAppSubmissions_FullMethodName = "/berth.plugin.v1.AdminService/ListAppSubmissions"
+	AdminService_GetAppSubmission_FullMethodName   = "/berth.plugin.v1.AdminService/GetAppSubmission"
+	AdminService_ReadSubmissionFile_FullMethodName = "/berth.plugin.v1.AdminService/ReadSubmissionFile"
+	AdminService_ReviewSubmission_FullMethodName   = "/berth.plugin.v1.AdminService/ReviewSubmission"
+	AdminService_PublishOfficial_FullMethodName    = "/berth.plugin.v1.AdminService/PublishOfficial"
+	AdminService_ListPublishers_FullMethodName     = "/berth.plugin.v1.AdminService/ListPublishers"
+	AdminService_UpdatePublisher_FullMethodName    = "/berth.plugin.v1.AdminService/UpdatePublisher"
+	AdminService_SuspendPlugin_FullMethodName      = "/berth.plugin.v1.AdminService/SuspendPlugin"
+	AdminService_ListReports_FullMethodName        = "/berth.plugin.v1.AdminService/ListReports"
+	AdminService_ResolveReport_FullMethodName      = "/berth.plugin.v1.AdminService/ResolveReport"
+	AdminService_GetMarketSettings_FullMethodName  = "/berth.plugin.v1.AdminService/GetMarketSettings"
+	AdminService_SetMarketSettings_FullMethodName  = "/berth.plugin.v1.AdminService/SetMarketSettings"
 )
 
 // AdminServiceClient is the client API for AdminService service.
@@ -46,7 +58,8 @@ const (
 // (operator_keys, scope berth.operator) runs the market: its registry
 // sources, versions and reviews, for every app berth serves. An app's admin
 // key (apps[].admin_keys, scope berth.admin) decides what that app's users
-// may install, and reads its approvals and audit trail.
+// may install, publishes and reviews the app's own content plugins, and reads
+// its approvals and audit trail.
 type AdminServiceClient interface {
 	// AddSource adds a registry.json that berth syncs.
 	AddSource(ctx context.Context, in *AddSourceRequest, opts ...grpc.CallOption) (*Source, error)
@@ -85,6 +98,41 @@ type AdminServiceClient interface {
 	PublishEvent(ctx context.Context, in *PublishEventRequest, opts ...grpc.CallOption) (*PublishEventResponse, error)
 	// ListAudit pages through the app's audit trail, newest first.
 	ListAudit(ctx context.Context, in *ListAuditRequest, opts ...grpc.CallOption) (*ListAuditResponse, error)
+	// ListAppSubmissions lists the submitted versions of the app's content
+	// plugins, newest first.
+	ListAppSubmissions(ctx context.Context, in *ListAppSubmissionsRequest, opts ...grpc.CallOption) (*ListAppSubmissionsResponse, error)
+	// GetAppSubmission returns a submitted version with what it is compared
+	// to, the newest approved version.
+	GetAppSubmission(ctx context.Context, in *GetAppSubmissionRequest, opts ...grpc.CallOption) (*AppSubmission, error)
+	// ReadSubmissionFile returns a file of any version of the app's content
+	// plugins.
+	ReadSubmissionFile(ctx context.Context, in *ReadSubmissionFileRequest, opts ...grpc.CallOption) (*ReadSubmissionFileResponse, error)
+	// ReviewSubmission approves or rejects a version. Rejecting an approved one
+	// stops its installs. It fails with BERTH_CONFLICT when digest is not the
+	// version's, or its review is not expected_review since someone else
+	// reviewed it meanwhile.
+	ReviewSubmission(ctx context.Context, in *ReviewSubmissionRequest, opts ...grpc.CallOption) (*Version, error)
+	// PublishOfficial submits a version of a plugin of the app's own publisher,
+	// which it creates when there is none. It is reviewed like any other.
+	PublishOfficial(ctx context.Context, in *PublishOfficialRequest, opts ...grpc.CallOption) (*SubmitPluginResponse, error)
+	// ListPublishers lists the app's publishers, newest first.
+	ListPublishers(ctx context.Context, in *ListPublishersRequest, opts ...grpc.CallOption) (*ListPublishersResponse, error)
+	// UpdatePublisher verifies or suspends a community publisher; fields left
+	// out stay. Suspending it stops every install of its plugins. It fails with
+	// BERTH_CONFLICT when the publisher is not called expected_name.
+	UpdatePublisher(ctx context.Context, in *UpdatePublisherRequest, opts ...grpc.CallOption) (*Publisher, error)
+	// SuspendPlugin suspends a content plugin of the app, which stops every
+	// install of it, or lifts that.
+	SuspendPlugin(ctx context.Context, in *SuspendPluginRequest, opts ...grpc.CallOption) (*Plugin, error)
+	// ListReports lists what the app's users reported, newest first.
+	ListReports(ctx context.Context, in *ListReportsRequest, opts ...grpc.CallOption) (*ListReportsResponse, error)
+	// ResolveReport closes an open report. It changes nothing else.
+	ResolveReport(ctx context.Context, in *ResolveReportRequest, opts ...grpc.CallOption) (*Report, error)
+	GetMarketSettings(ctx context.Context, in *GetMarketSettingsRequest, opts ...grpc.CallOption) (*MarketSettings, error)
+	// SetMarketSettings replaces the app's settings. A limit of 0 is its
+	// default. It fails with BERTH_CONFLICT when revision is not the one that
+	// the settings have.
+	SetMarketSettings(ctx context.Context, in *SetMarketSettingsRequest, opts ...grpc.CallOption) (*MarketSettings, error)
 }
 
 type adminServiceClient struct {
@@ -245,6 +293,126 @@ func (c *adminServiceClient) ListAudit(ctx context.Context, in *ListAuditRequest
 	return out, nil
 }
 
+func (c *adminServiceClient) ListAppSubmissions(ctx context.Context, in *ListAppSubmissionsRequest, opts ...grpc.CallOption) (*ListAppSubmissionsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListAppSubmissionsResponse)
+	err := c.cc.Invoke(ctx, AdminService_ListAppSubmissions_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *adminServiceClient) GetAppSubmission(ctx context.Context, in *GetAppSubmissionRequest, opts ...grpc.CallOption) (*AppSubmission, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(AppSubmission)
+	err := c.cc.Invoke(ctx, AdminService_GetAppSubmission_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *adminServiceClient) ReadSubmissionFile(ctx context.Context, in *ReadSubmissionFileRequest, opts ...grpc.CallOption) (*ReadSubmissionFileResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ReadSubmissionFileResponse)
+	err := c.cc.Invoke(ctx, AdminService_ReadSubmissionFile_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *adminServiceClient) ReviewSubmission(ctx context.Context, in *ReviewSubmissionRequest, opts ...grpc.CallOption) (*Version, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(Version)
+	err := c.cc.Invoke(ctx, AdminService_ReviewSubmission_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *adminServiceClient) PublishOfficial(ctx context.Context, in *PublishOfficialRequest, opts ...grpc.CallOption) (*SubmitPluginResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(SubmitPluginResponse)
+	err := c.cc.Invoke(ctx, AdminService_PublishOfficial_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *adminServiceClient) ListPublishers(ctx context.Context, in *ListPublishersRequest, opts ...grpc.CallOption) (*ListPublishersResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListPublishersResponse)
+	err := c.cc.Invoke(ctx, AdminService_ListPublishers_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *adminServiceClient) UpdatePublisher(ctx context.Context, in *UpdatePublisherRequest, opts ...grpc.CallOption) (*Publisher, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(Publisher)
+	err := c.cc.Invoke(ctx, AdminService_UpdatePublisher_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *adminServiceClient) SuspendPlugin(ctx context.Context, in *SuspendPluginRequest, opts ...grpc.CallOption) (*Plugin, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(Plugin)
+	err := c.cc.Invoke(ctx, AdminService_SuspendPlugin_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *adminServiceClient) ListReports(ctx context.Context, in *ListReportsRequest, opts ...grpc.CallOption) (*ListReportsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListReportsResponse)
+	err := c.cc.Invoke(ctx, AdminService_ListReports_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *adminServiceClient) ResolveReport(ctx context.Context, in *ResolveReportRequest, opts ...grpc.CallOption) (*Report, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(Report)
+	err := c.cc.Invoke(ctx, AdminService_ResolveReport_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *adminServiceClient) GetMarketSettings(ctx context.Context, in *GetMarketSettingsRequest, opts ...grpc.CallOption) (*MarketSettings, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(MarketSettings)
+	err := c.cc.Invoke(ctx, AdminService_GetMarketSettings_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *adminServiceClient) SetMarketSettings(ctx context.Context, in *SetMarketSettingsRequest, opts ...grpc.CallOption) (*MarketSettings, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(MarketSettings)
+	err := c.cc.Invoke(ctx, AdminService_SetMarketSettings_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // AdminServiceServer is the server API for AdminService service.
 // All implementations must embed UnimplementedAdminServiceServer
 // for forward compatibility.
@@ -254,7 +422,8 @@ func (c *adminServiceClient) ListAudit(ctx context.Context, in *ListAuditRequest
 // (operator_keys, scope berth.operator) runs the market: its registry
 // sources, versions and reviews, for every app berth serves. An app's admin
 // key (apps[].admin_keys, scope berth.admin) decides what that app's users
-// may install, and reads its approvals and audit trail.
+// may install, publishes and reviews the app's own content plugins, and reads
+// its approvals and audit trail.
 type AdminServiceServer interface {
 	// AddSource adds a registry.json that berth syncs.
 	AddSource(context.Context, *AddSourceRequest) (*Source, error)
@@ -293,6 +462,41 @@ type AdminServiceServer interface {
 	PublishEvent(context.Context, *PublishEventRequest) (*PublishEventResponse, error)
 	// ListAudit pages through the app's audit trail, newest first.
 	ListAudit(context.Context, *ListAuditRequest) (*ListAuditResponse, error)
+	// ListAppSubmissions lists the submitted versions of the app's content
+	// plugins, newest first.
+	ListAppSubmissions(context.Context, *ListAppSubmissionsRequest) (*ListAppSubmissionsResponse, error)
+	// GetAppSubmission returns a submitted version with what it is compared
+	// to, the newest approved version.
+	GetAppSubmission(context.Context, *GetAppSubmissionRequest) (*AppSubmission, error)
+	// ReadSubmissionFile returns a file of any version of the app's content
+	// plugins.
+	ReadSubmissionFile(context.Context, *ReadSubmissionFileRequest) (*ReadSubmissionFileResponse, error)
+	// ReviewSubmission approves or rejects a version. Rejecting an approved one
+	// stops its installs. It fails with BERTH_CONFLICT when digest is not the
+	// version's, or its review is not expected_review since someone else
+	// reviewed it meanwhile.
+	ReviewSubmission(context.Context, *ReviewSubmissionRequest) (*Version, error)
+	// PublishOfficial submits a version of a plugin of the app's own publisher,
+	// which it creates when there is none. It is reviewed like any other.
+	PublishOfficial(context.Context, *PublishOfficialRequest) (*SubmitPluginResponse, error)
+	// ListPublishers lists the app's publishers, newest first.
+	ListPublishers(context.Context, *ListPublishersRequest) (*ListPublishersResponse, error)
+	// UpdatePublisher verifies or suspends a community publisher; fields left
+	// out stay. Suspending it stops every install of its plugins. It fails with
+	// BERTH_CONFLICT when the publisher is not called expected_name.
+	UpdatePublisher(context.Context, *UpdatePublisherRequest) (*Publisher, error)
+	// SuspendPlugin suspends a content plugin of the app, which stops every
+	// install of it, or lifts that.
+	SuspendPlugin(context.Context, *SuspendPluginRequest) (*Plugin, error)
+	// ListReports lists what the app's users reported, newest first.
+	ListReports(context.Context, *ListReportsRequest) (*ListReportsResponse, error)
+	// ResolveReport closes an open report. It changes nothing else.
+	ResolveReport(context.Context, *ResolveReportRequest) (*Report, error)
+	GetMarketSettings(context.Context, *GetMarketSettingsRequest) (*MarketSettings, error)
+	// SetMarketSettings replaces the app's settings. A limit of 0 is its
+	// default. It fails with BERTH_CONFLICT when revision is not the one that
+	// the settings have.
+	SetMarketSettings(context.Context, *SetMarketSettingsRequest) (*MarketSettings, error)
 	mustEmbedUnimplementedAdminServiceServer()
 }
 
@@ -347,6 +551,42 @@ func (UnimplementedAdminServiceServer) PublishEvent(context.Context, *PublishEve
 }
 func (UnimplementedAdminServiceServer) ListAudit(context.Context, *ListAuditRequest) (*ListAuditResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method ListAudit not implemented")
+}
+func (UnimplementedAdminServiceServer) ListAppSubmissions(context.Context, *ListAppSubmissionsRequest) (*ListAppSubmissionsResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method ListAppSubmissions not implemented")
+}
+func (UnimplementedAdminServiceServer) GetAppSubmission(context.Context, *GetAppSubmissionRequest) (*AppSubmission, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method GetAppSubmission not implemented")
+}
+func (UnimplementedAdminServiceServer) ReadSubmissionFile(context.Context, *ReadSubmissionFileRequest) (*ReadSubmissionFileResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method ReadSubmissionFile not implemented")
+}
+func (UnimplementedAdminServiceServer) ReviewSubmission(context.Context, *ReviewSubmissionRequest) (*Version, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method ReviewSubmission not implemented")
+}
+func (UnimplementedAdminServiceServer) PublishOfficial(context.Context, *PublishOfficialRequest) (*SubmitPluginResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method PublishOfficial not implemented")
+}
+func (UnimplementedAdminServiceServer) ListPublishers(context.Context, *ListPublishersRequest) (*ListPublishersResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method ListPublishers not implemented")
+}
+func (UnimplementedAdminServiceServer) UpdatePublisher(context.Context, *UpdatePublisherRequest) (*Publisher, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method UpdatePublisher not implemented")
+}
+func (UnimplementedAdminServiceServer) SuspendPlugin(context.Context, *SuspendPluginRequest) (*Plugin, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method SuspendPlugin not implemented")
+}
+func (UnimplementedAdminServiceServer) ListReports(context.Context, *ListReportsRequest) (*ListReportsResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method ListReports not implemented")
+}
+func (UnimplementedAdminServiceServer) ResolveReport(context.Context, *ResolveReportRequest) (*Report, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method ResolveReport not implemented")
+}
+func (UnimplementedAdminServiceServer) GetMarketSettings(context.Context, *GetMarketSettingsRequest) (*MarketSettings, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method GetMarketSettings not implemented")
+}
+func (UnimplementedAdminServiceServer) SetMarketSettings(context.Context, *SetMarketSettingsRequest) (*MarketSettings, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method SetMarketSettings not implemented")
 }
 func (UnimplementedAdminServiceServer) mustEmbedUnimplementedAdminServiceServer() {}
 func (UnimplementedAdminServiceServer) testEmbeddedByValue()                      {}
@@ -639,6 +879,222 @@ func _AdminService_ListAudit_Handler(srv interface{}, ctx context.Context, dec f
 	return interceptor(ctx, in, info, handler)
 }
 
+func _AdminService_ListAppSubmissions_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListAppSubmissionsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AdminServiceServer).ListAppSubmissions(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AdminService_ListAppSubmissions_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AdminServiceServer).ListAppSubmissions(ctx, req.(*ListAppSubmissionsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AdminService_GetAppSubmission_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetAppSubmissionRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AdminServiceServer).GetAppSubmission(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AdminService_GetAppSubmission_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AdminServiceServer).GetAppSubmission(ctx, req.(*GetAppSubmissionRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AdminService_ReadSubmissionFile_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ReadSubmissionFileRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AdminServiceServer).ReadSubmissionFile(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AdminService_ReadSubmissionFile_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AdminServiceServer).ReadSubmissionFile(ctx, req.(*ReadSubmissionFileRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AdminService_ReviewSubmission_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ReviewSubmissionRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AdminServiceServer).ReviewSubmission(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AdminService_ReviewSubmission_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AdminServiceServer).ReviewSubmission(ctx, req.(*ReviewSubmissionRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AdminService_PublishOfficial_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(PublishOfficialRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AdminServiceServer).PublishOfficial(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AdminService_PublishOfficial_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AdminServiceServer).PublishOfficial(ctx, req.(*PublishOfficialRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AdminService_ListPublishers_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListPublishersRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AdminServiceServer).ListPublishers(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AdminService_ListPublishers_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AdminServiceServer).ListPublishers(ctx, req.(*ListPublishersRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AdminService_UpdatePublisher_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(UpdatePublisherRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AdminServiceServer).UpdatePublisher(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AdminService_UpdatePublisher_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AdminServiceServer).UpdatePublisher(ctx, req.(*UpdatePublisherRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AdminService_SuspendPlugin_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SuspendPluginRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AdminServiceServer).SuspendPlugin(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AdminService_SuspendPlugin_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AdminServiceServer).SuspendPlugin(ctx, req.(*SuspendPluginRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AdminService_ListReports_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListReportsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AdminServiceServer).ListReports(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AdminService_ListReports_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AdminServiceServer).ListReports(ctx, req.(*ListReportsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AdminService_ResolveReport_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ResolveReportRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AdminServiceServer).ResolveReport(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AdminService_ResolveReport_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AdminServiceServer).ResolveReport(ctx, req.(*ResolveReportRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AdminService_GetMarketSettings_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetMarketSettingsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AdminServiceServer).GetMarketSettings(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AdminService_GetMarketSettings_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AdminServiceServer).GetMarketSettings(ctx, req.(*GetMarketSettingsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AdminService_SetMarketSettings_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SetMarketSettingsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AdminServiceServer).SetMarketSettings(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AdminService_SetMarketSettings_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AdminServiceServer).SetMarketSettings(ctx, req.(*SetMarketSettingsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // AdminService_ServiceDesc is the grpc.ServiceDesc for AdminService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -705,6 +1161,54 @@ var AdminService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ListAudit",
 			Handler:    _AdminService_ListAudit_Handler,
+		},
+		{
+			MethodName: "ListAppSubmissions",
+			Handler:    _AdminService_ListAppSubmissions_Handler,
+		},
+		{
+			MethodName: "GetAppSubmission",
+			Handler:    _AdminService_GetAppSubmission_Handler,
+		},
+		{
+			MethodName: "ReadSubmissionFile",
+			Handler:    _AdminService_ReadSubmissionFile_Handler,
+		},
+		{
+			MethodName: "ReviewSubmission",
+			Handler:    _AdminService_ReviewSubmission_Handler,
+		},
+		{
+			MethodName: "PublishOfficial",
+			Handler:    _AdminService_PublishOfficial_Handler,
+		},
+		{
+			MethodName: "ListPublishers",
+			Handler:    _AdminService_ListPublishers_Handler,
+		},
+		{
+			MethodName: "UpdatePublisher",
+			Handler:    _AdminService_UpdatePublisher_Handler,
+		},
+		{
+			MethodName: "SuspendPlugin",
+			Handler:    _AdminService_SuspendPlugin_Handler,
+		},
+		{
+			MethodName: "ListReports",
+			Handler:    _AdminService_ListReports_Handler,
+		},
+		{
+			MethodName: "ResolveReport",
+			Handler:    _AdminService_ResolveReport_Handler,
+		},
+		{
+			MethodName: "GetMarketSettings",
+			Handler:    _AdminService_GetMarketSettings_Handler,
+		},
+		{
+			MethodName: "SetMarketSettings",
+			Handler:    _AdminService_SetMarketSettings_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

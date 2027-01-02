@@ -1,0 +1,153 @@
+syntax = "proto3";
+
+package berth.plugin.v1;
+
+import "berth/plugin/v1/resources.proto";
+import "google/api/annotations.proto";
+import "trans/v1/access.proto";
+
+option go_package = "github.com/luminyra/berth/api/gen/go/berth/plugin/v1;pluginv1";
+
+// PublisherService is for the users of an app who write content plugins for
+// it, with the credentials of PluginService and never for machines: their
+// publisher and what they submitted. Every method acts for the caller alone.
+// Nothing here makes a publisher official or verified: the app's admins do.
+service PublisherService {
+  // GetPublisher returns the caller's publisher, if there is one, and
+  // whether and how much they may submit. Having none is no error.
+  rpc GetPublisher(GetPublisherRequest) returns (GetPublisherResponse) {
+    option (google.api.http) = {get: "/v1/publisher"};
+    option (trans.v1.access) = {};
+  }
+
+  // SavePublisher makes the caller a community publisher, or renames theirs.
+  // A publisher with a version that is approved or waits for review keeps its
+  // name. Renaming a verified one ends that.
+  rpc SavePublisher(SavePublisherRequest) returns (Publisher) {
+    option (google.api.http) = {
+      put: "/v1/publisher"
+      body: "*"
+    };
+    option (trans.v1.access) = {};
+  }
+
+  // ListSubmissions lists the plugins of the caller's publisher with their
+  // newest 20 versions, whatever their review, and the newest approved one.
+  rpc ListSubmissions(ListSubmissionsRequest) returns (ListSubmissionsResponse) {
+    option (google.api.http) = {get: "/v1/publisher/submissions"};
+    option (trans.v1.access) = {};
+  }
+
+  // CheckSubmission runs the checks of SubmitPlugin on the same request and
+  // stores nothing.
+  // buf:lint:ignore RPC_REQUEST_STANDARD_NAME
+  rpc CheckSubmission(SubmitPluginRequest) returns (CheckSubmissionResponse) {
+    option (google.api.http) = {
+      post: "/v1/publisher/submissions:check"
+      body: "*"
+    };
+    option (trans.v1.access) = {};
+  }
+
+  // SubmitPlugin submits a new plugin, or a version of one of the caller's
+  // own, for review. A package with findings is not stored, and the answer
+  // has the findings instead of a version.
+  rpc SubmitPlugin(SubmitPluginRequest) returns (SubmitPluginResponse) {
+    option (google.api.http) = {
+      post: "/v1/publisher/submissions"
+      body: "*"
+    };
+    option (trans.v1.access) = {};
+  }
+
+  // WithdrawSubmission takes back a version that is still pending, and
+  // deletes its files.
+  rpc WithdrawSubmission(WithdrawSubmissionRequest) returns (Version) {
+    option (google.api.http) = {
+      post: "/v1/publisher/submissions/{plugin_id}/versions/{version}:withdraw"
+      body: "*"
+    };
+    option (trans.v1.access) = {};
+  }
+}
+
+message GetPublisherRequest {}
+
+message GetPublisherResponse {
+  // Unset when the caller has none.
+  Publisher publisher = 1;
+  // Whether the app takes submissions of its users.
+  bool submissions_open = 2;
+  PublisherLimits limits = 3;
+}
+
+// PublisherLimits is what the app's market settings allow each publisher.
+message PublisherLimits {
+  int32 max_package_bytes = 1;
+  int32 max_plugins_per_publisher = 2;
+  int32 max_pending_per_publisher = 3;
+}
+
+message SavePublisherRequest {
+  // 2 to 40 characters.
+  string name = 1;
+}
+
+message ListSubmissionsRequest {}
+
+message ListSubmissionsResponse {
+  repeated Submission submissions = 1;
+}
+
+// Submission is a plugin of the caller's publisher.
+message Submission {
+  // As its newest version describes it. latest_version is the newest
+  // approved one, as everywhere.
+  Plugin plugin = 1;
+  // Newest first.
+  repeated Version versions = 2;
+}
+
+message SubmitPluginRequest {
+  // The caller's plugin that this is a version of; empty submits a new one,
+  // whose ID berth makes.
+  string plugin_id = 1;
+  string name = 2;
+  // A one-line summary.
+  string summary = 3;
+  // A data: URL of a PNG or WebP image of at most 64 KiB, or empty.
+  string icon = 4;
+  // A semantic version above every earlier one of the plugin.
+  string version = 5;
+  // What is new in it.
+  string release_note = 6;
+  // The package as a .zip or .tgz, or its files one by one: exactly one of
+  // the two.
+  bytes archive = 7;
+  repeated SubmissionFile files = 8;
+}
+
+// SubmissionFile is a file of a package that is sent without an archive.
+message SubmissionFile {
+  // Its path in the package, such as SKILL.md or scripts/count.py.
+  string path = 1;
+  bytes data = 2;
+}
+
+message SubmitPluginResponse {
+  // The stored version, pending review. Unset when there are findings.
+  Version version = 1;
+  repeated Finding findings = 2;
+}
+
+message CheckSubmissionResponse {
+  // Empty when SubmitPlugin would take the package.
+  repeated Finding findings = 1;
+  // The files of the package as they would be stored.
+  repeated ContentFile files = 2;
+}
+
+message WithdrawSubmissionRequest {
+  string plugin_id = 1;
+  string version = 2;
+}

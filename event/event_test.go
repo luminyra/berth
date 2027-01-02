@@ -16,16 +16,24 @@ func TestDecode(t *testing.T) {
 	if i, ok := v.(event.Install); err != nil || typ != event.InstallCreated || !ok || i.InstallID() != "i1" || i.Scope != "user" {
 		t.Fatalf("%v %+v %v", typ, v, err)
 	}
+	typ, v, err = event.Decode([]byte(`{"type":"submission.reviewed","data":{"name":"Minutes","aggregate":"c-1","version":"1.0.0","at":"2027-01-01T00:00:00Z","app_id":"app","plugin_id":"c-1","review":"rejected","note":"Says too little.","user_id":"u1"}}`))
+	if s, ok := v.(event.Submission); err != nil || typ != event.SubmissionReviewed || !ok || s.PluginID != "c-1" || s.Name != "Minutes" || s.Version != "1.0.0" ||
+		s.Review != "rejected" || s.Note == "" || s.UserID != "u1" || s.At.IsZero() {
+		t.Fatalf("%v %+v %v", typ, v, err)
+	}
+	typ, v, err = event.Decode([]byte(`{"type":"plugin.suspended","data":{"name":"Minutes","version":1,"app_id":"app","plugin_id":"c-1","suspended":true,"reason":"Spam","user_id":"u1"}}`))
+	if s, ok := v.(event.Suspension); err != nil || typ != event.PluginSuspended || !ok || !s.Suspended || s.Name != "Minutes" || s.Reason != "Spam" {
+		t.Fatalf("%v %+v %v", typ, v, err)
+	}
 	if typ, v, err := event.Decode([]byte(`{"type":"future.thing","data":{}}`)); err != nil || typ != "future.thing" || v != nil {
 		t.Fatalf("unknown type: %v %v %v", typ, v, err)
 	}
 	if _, _, err := event.Decode([]byte(`{`)); err == nil {
 		t.Fatal("bad JSON decoded")
 	}
-	if _, _, err := event.Decode([]byte(`{"type":"install.removed","data":[]}`)); err == nil {
-		t.Fatal("bad data decoded")
-	}
-	if _, _, err := event.Decode([]byte(`{"type":"approval.decided","data":[]}`)); err == nil {
-		t.Fatal("bad data decoded")
+	for _, typ := range []event.Type{event.InstallRemoved, event.ApprovalDecided, event.SubmissionReviewed, event.PluginSuspended} {
+		if _, _, err := event.Decode([]byte(`{"type":"` + string(typ) + `","data":[]}`)); err == nil {
+			t.Fatalf("bad data of %s decoded", typ)
+		}
 	}
 }

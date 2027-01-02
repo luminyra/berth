@@ -56,20 +56,73 @@ extension BerthClient {
     public func openPage(_ input: Berth.OpenPageRequest) async throws -> Berth.OpenPageResponse {
         return try await request("POST", "/v1/installs/\(segment(input.installId))/pages/\(segment(input.pageId)):open", input, excluding: ["installId", "pageId"])
     }
+
+    public func readPluginFile(_ input: Berth.ReadPluginFileRequest) async throws -> Berth.ReadPluginFileResponse {
+        return try await request("GET", "/v1/plugins/\(segment(input.pluginId))/file", input, excluding: ["pluginId"])
+    }
+
+    public func reportPlugin(_ input: Berth.ReportPluginRequest) async throws -> Berth.Empty {
+        return try await request("POST", "/v1/plugins/\(segment(input.pluginId)):report", input, excluding: ["pluginId"])
+    }
+
+    public func getPublisher(_ input: Berth.GetPublisherRequest = .init()) async throws -> Berth.GetPublisherResponse {
+        return try await request("GET", "/v1/publisher", input)
+    }
+
+    public func savePublisher(_ input: Berth.SavePublisherRequest = .init()) async throws -> Berth.Publisher {
+        return try await request("PUT", "/v1/publisher", input)
+    }
+
+    public func listSubmissions(_ input: Berth.ListSubmissionsRequest = .init()) async throws -> Berth.ListSubmissionsResponse {
+        return try await request("GET", "/v1/publisher/submissions", input)
+    }
+
+    public func checkSubmission(_ input: Berth.SubmitPluginRequest = .init()) async throws -> Berth.CheckSubmissionResponse {
+        return try await request("POST", "/v1/publisher/submissions:check", input)
+    }
+
+    public func submitPlugin(_ input: Berth.SubmitPluginRequest = .init()) async throws -> Berth.SubmitPluginResponse {
+        return try await request("POST", "/v1/publisher/submissions", input)
+    }
+
+    public func withdrawSubmission(_ input: Berth.WithdrawSubmissionRequest) async throws -> Berth.Version {
+        return try await request("POST", "/v1/publisher/submissions/\(segment(input.pluginId))/versions/\(segment(input.version)):withdraw", input, excluding: ["pluginId", "version"])
+    }
 }
 
 extension Berth {
     public struct ListPluginsRequest: Codable, Sendable {
-        public init() {}
+        public var runtime: Runtime?
+        public var origin: Origin?
+        public var query: String?
+        public var pageSize: Int32?
+        public var pageToken: String?
+
+        public init(
+            runtime: Runtime? = nil,
+            origin: Origin? = nil,
+            query: String? = nil,
+            pageSize: Int32? = nil,
+            pageToken: String? = nil
+        ) {
+            self.runtime = runtime
+            self.origin = origin
+            self.query = query
+            self.pageSize = pageSize
+            self.pageToken = pageToken
+        }
     }
 
     public struct ListPluginsResponse: Codable, Sendable {
         public var plugins: [Plugin]?
+        public var nextPageToken: String?
 
         public init(
-            plugins: [Plugin]? = nil
+            plugins: [Plugin]? = nil,
+            nextPageToken: String? = nil
         ) {
             self.plugins = plugins
+            self.nextPageToken = nextPageToken
         }
     }
 
@@ -126,6 +179,7 @@ extension Berth {
         public var options: [String: JSONValue]?
         public var disabled: Bool?
         public var expectedVersion: String?
+        public var acceptScripts: Bool?
 
         public init(
             pluginId: String? = nil,
@@ -133,7 +187,8 @@ extension Berth {
             organizationId: String? = nil,
             options: [String: JSONValue]? = nil,
             disabled: Bool? = nil,
-            expectedVersion: String? = nil
+            expectedVersion: String? = nil,
+            acceptScripts: Bool? = nil
         ) {
             self.pluginId = pluginId
             self.scope = scope
@@ -141,6 +196,7 @@ extension Berth {
             self.options = options
             self.disabled = disabled
             self.expectedVersion = expectedVersion
+            self.acceptScripts = acceptScripts
         }
     }
 
@@ -161,6 +217,11 @@ extension Berth {
         public var revision: String?
         public var createTime: String?
         public var updateTime: String?
+        public var latestVersion: String?
+        public var updateAvailable: Bool?
+        public var updateAddsScripts: Bool?
+        public var usable: Bool?
+        public var plugin: Plugin?
 
         public init(
             id: String? = nil,
@@ -178,7 +239,12 @@ extension Berth {
             auth: AuthState? = nil,
             revision: String? = nil,
             createTime: String? = nil,
-            updateTime: String? = nil
+            updateTime: String? = nil,
+            latestVersion: String? = nil,
+            updateAvailable: Bool? = nil,
+            updateAddsScripts: Bool? = nil,
+            usable: Bool? = nil,
+            plugin: Plugin? = nil
         ) {
             self.id = id
             self.appId = appId
@@ -196,6 +262,11 @@ extension Berth {
             self.revision = revision
             self.createTime = createTime
             self.updateTime = updateTime
+            self.latestVersion = latestVersion
+            self.updateAvailable = updateAvailable
+            self.updateAddsScripts = updateAddsScripts
+            self.usable = usable
+            self.plugin = plugin
         }
     }
 
@@ -209,6 +280,7 @@ extension Berth {
         public var agents: [String: Bool]?
         public var clearAgents: [String]?
         public var revision: String?
+        public var acceptScripts: Bool?
 
         public init(
             installId: String,
@@ -219,7 +291,8 @@ extension Berth {
             agentsDefault: Bool? = nil,
             agents: [String: Bool]? = nil,
             clearAgents: [String]? = nil,
-            revision: String? = nil
+            revision: String? = nil,
+            acceptScripts: Bool? = nil
         ) {
             self.installId = installId
             self.enabled = enabled
@@ -230,6 +303,7 @@ extension Berth {
             self.agents = agents
             self.clearAgents = clearAgents
             self.revision = revision
+            self.acceptScripts = acceptScripts
         }
     }
 
@@ -482,40 +556,196 @@ extension Berth {
         }
     }
 
-    public struct Plugin: Codable, Sendable {
-        public var id: String?
-        public var package: String?
+    public struct ReadPluginFileRequest: Codable, Sendable {
+        public var pluginId: String
+        public var path: String?
+
+        public init(
+            pluginId: String,
+            path: String? = nil
+        ) {
+            self.pluginId = pluginId
+            self.path = path
+        }
+    }
+
+    public struct ReadPluginFileResponse: Codable, Sendable {
+        public var path: String?
+        public var text: String?
+        public var truncated: Bool?
+
+        public init(
+            path: String? = nil,
+            text: String? = nil,
+            truncated: Bool? = nil
+        ) {
+            self.path = path
+            self.text = text
+            self.truncated = truncated
+        }
+    }
+
+    public struct ReportPluginRequest: Codable, Sendable {
+        public var pluginId: String
+        public var reason: String?
+        public var note: String?
+
+        public init(
+            pluginId: String,
+            reason: String? = nil,
+            note: String? = nil
+        ) {
+            self.pluginId = pluginId
+            self.reason = reason
+            self.note = note
+        }
+    }
+
+    public struct GetPublisherRequest: Codable, Sendable {
+        public init() {}
+    }
+
+    public struct GetPublisherResponse: Codable, Sendable {
+        public var publisher: Publisher?
+        public var submissionsOpen: Bool?
+        public var limits: PublisherLimits?
+
+        public init(
+            publisher: Publisher? = nil,
+            submissionsOpen: Bool? = nil,
+            limits: PublisherLimits? = nil
+        ) {
+            self.publisher = publisher
+            self.submissionsOpen = submissionsOpen
+            self.limits = limits
+        }
+    }
+
+    public struct SavePublisherRequest: Codable, Sendable {
         public var name: String?
-        public var runtime: Runtime?
-        public var kind: String?
-        public var summary: String?
-        public var summaries: [String: String]?
-        public var icon: String?
-        public var latestVersion: String?
-        public var sourceId: String?
+
+        public init(
+            name: String? = nil
+        ) {
+            self.name = name
+        }
+    }
+
+    public struct Publisher: Codable, Sendable {
+        public var id: String?
+        public var appId: String?
+        public var userId: String?
+        public var official: Bool?
+        public var verified: Bool?
+        public var suspended: Bool?
+        public var name: String?
+        public var createTime: String?
+        public var updateTime: String?
 
         public init(
             id: String? = nil,
-            package: String? = nil,
+            appId: String? = nil,
+            userId: String? = nil,
+            official: Bool? = nil,
+            verified: Bool? = nil,
+            suspended: Bool? = nil,
             name: String? = nil,
-            runtime: Runtime? = nil,
-            kind: String? = nil,
-            summary: String? = nil,
-            summaries: [String: String]? = nil,
-            icon: String? = nil,
-            latestVersion: String? = nil,
-            sourceId: String? = nil
+            createTime: String? = nil,
+            updateTime: String? = nil
         ) {
             self.id = id
-            self.package = package
+            self.appId = appId
+            self.userId = userId
+            self.official = official
+            self.verified = verified
+            self.suspended = suspended
             self.name = name
-            self.runtime = runtime
-            self.kind = kind
+            self.createTime = createTime
+            self.updateTime = updateTime
+        }
+    }
+
+    public struct ListSubmissionsRequest: Codable, Sendable {
+        public init() {}
+    }
+
+    public struct ListSubmissionsResponse: Codable, Sendable {
+        public var submissions: [Submission]?
+
+        public init(
+            submissions: [Submission]? = nil
+        ) {
+            self.submissions = submissions
+        }
+    }
+
+    public struct SubmitPluginRequest: Codable, Sendable {
+        public var pluginId: String?
+        public var name: String?
+        public var summary: String?
+        public var icon: String?
+        public var version: String?
+        public var releaseNote: String?
+        public var archive: String?
+        public var files: [SubmissionFile]?
+
+        public init(
+            pluginId: String? = nil,
+            name: String? = nil,
+            summary: String? = nil,
+            icon: String? = nil,
+            version: String? = nil,
+            releaseNote: String? = nil,
+            archive: String? = nil,
+            files: [SubmissionFile]? = nil
+        ) {
+            self.pluginId = pluginId
+            self.name = name
             self.summary = summary
-            self.summaries = summaries
             self.icon = icon
-            self.latestVersion = latestVersion
-            self.sourceId = sourceId
+            self.version = version
+            self.releaseNote = releaseNote
+            self.archive = archive
+            self.files = files
+        }
+    }
+
+    public struct CheckSubmissionResponse: Codable, Sendable {
+        public var findings: [Finding]?
+        public var files: [ContentFile]?
+
+        public init(
+            findings: [Finding]? = nil,
+            files: [ContentFile]? = nil
+        ) {
+            self.findings = findings
+            self.files = files
+        }
+    }
+
+    public struct SubmitPluginResponse: Codable, Sendable {
+        public var version: Version?
+        public var findings: [Finding]?
+
+        public init(
+            version: Version? = nil,
+            findings: [Finding]? = nil
+        ) {
+            self.version = version
+            self.findings = findings
+        }
+    }
+
+    public struct WithdrawSubmissionRequest: Codable, Sendable {
+        public var pluginId: String
+        public var version: String
+
+        public init(
+            pluginId: String,
+            version: String
+        ) {
+            self.pluginId = pluginId
+            self.version = version
         }
     }
 
@@ -533,6 +763,13 @@ extension Berth {
         public var network: [String]?
         public var manifestJson: String?
         public var createTime: String?
+        public var files: [ContentFile]?
+        public var hasScripts: Bool?
+        public var digest: String?
+        public var releaseNote: String?
+        public var publisher: PublisherInfo?
+        public var submitTime: String?
+        public var reviewTime: String?
 
         public init(
             pluginId: String? = nil,
@@ -547,7 +784,14 @@ extension Berth {
             events: [String]? = nil,
             network: [String]? = nil,
             manifestJson: String? = nil,
-            createTime: String? = nil
+            createTime: String? = nil,
+            files: [ContentFile]? = nil,
+            hasScripts: Bool? = nil,
+            digest: String? = nil,
+            releaseNote: String? = nil,
+            publisher: PublisherInfo? = nil,
+            submitTime: String? = nil,
+            reviewTime: String? = nil
         ) {
             self.pluginId = pluginId
             self.version = version
@@ -562,6 +806,114 @@ extension Berth {
             self.network = network
             self.manifestJson = manifestJson
             self.createTime = createTime
+            self.files = files
+            self.hasScripts = hasScripts
+            self.digest = digest
+            self.releaseNote = releaseNote
+            self.publisher = publisher
+            self.submitTime = submitTime
+            self.reviewTime = reviewTime
+        }
+    }
+
+    public enum Runtime: RawRepresentable, Codable, Hashable, Sendable {
+        case unspecified
+        case hosted
+        case remote
+        case content
+        /// A value newer than this client, as the server sent it.
+        case unknown(String)
+
+        public init(rawValue: String) {
+            switch rawValue {
+            case "RUNTIME_UNSPECIFIED": self = .unspecified
+            case "RUNTIME_HOSTED": self = .hosted
+            case "RUNTIME_REMOTE": self = .remote
+            case "RUNTIME_CONTENT": self = .content
+            default: self = .unknown(rawValue)
+            }
+        }
+
+        public var rawValue: String {
+            switch self {
+            case .unspecified: "RUNTIME_UNSPECIFIED"
+            case .hosted: "RUNTIME_HOSTED"
+            case .remote: "RUNTIME_REMOTE"
+            case .content: "RUNTIME_CONTENT"
+            case .unknown(let value): value
+            }
+        }
+    }
+
+    public enum Origin: RawRepresentable, Codable, Hashable, Sendable {
+        case unspecified
+        case official
+        case community
+        /// A value newer than this client, as the server sent it.
+        case unknown(String)
+
+        public init(rawValue: String) {
+            switch rawValue {
+            case "ORIGIN_UNSPECIFIED": self = .unspecified
+            case "ORIGIN_OFFICIAL": self = .official
+            case "ORIGIN_COMMUNITY": self = .community
+            default: self = .unknown(rawValue)
+            }
+        }
+
+        public var rawValue: String {
+            switch self {
+            case .unspecified: "ORIGIN_UNSPECIFIED"
+            case .official: "ORIGIN_OFFICIAL"
+            case .community: "ORIGIN_COMMUNITY"
+            case .unknown(let value): value
+            }
+        }
+    }
+
+    public struct Plugin: Codable, Sendable {
+        public var id: String?
+        public var package: String?
+        public var name: String?
+        public var runtime: Runtime?
+        public var kind: String?
+        public var summary: String?
+        public var summaries: [String: String]?
+        public var icon: String?
+        public var latestVersion: String?
+        public var sourceId: String?
+        public var publisher: PublisherInfo?
+        public var hasScripts: Bool?
+        public var suspended: Bool?
+
+        public init(
+            id: String? = nil,
+            package: String? = nil,
+            name: String? = nil,
+            runtime: Runtime? = nil,
+            kind: String? = nil,
+            summary: String? = nil,
+            summaries: [String: String]? = nil,
+            icon: String? = nil,
+            latestVersion: String? = nil,
+            sourceId: String? = nil,
+            publisher: PublisherInfo? = nil,
+            hasScripts: Bool? = nil,
+            suspended: Bool? = nil
+        ) {
+            self.id = id
+            self.package = package
+            self.name = name
+            self.runtime = runtime
+            self.kind = kind
+            self.summary = summary
+            self.summaries = summaries
+            self.icon = icon
+            self.latestVersion = latestVersion
+            self.sourceId = sourceId
+            self.publisher = publisher
+            self.hasScripts = hasScripts
+            self.suspended = suspended
         }
     }
 
@@ -709,29 +1061,77 @@ extension Berth {
         }
     }
 
-    public enum Runtime: RawRepresentable, Codable, Hashable, Sendable {
-        case unspecified
-        case hosted
-        case remote
-        /// A value newer than this client, as the server sent it.
-        case unknown(String)
+    public struct PublisherLimits: Codable, Sendable {
+        public var maxPackageBytes: Int32?
+        public var maxPluginsPerPublisher: Int32?
+        public var maxPendingPerPublisher: Int32?
 
-        public init(rawValue: String) {
-            switch rawValue {
-            case "RUNTIME_UNSPECIFIED": self = .unspecified
-            case "RUNTIME_HOSTED": self = .hosted
-            case "RUNTIME_REMOTE": self = .remote
-            default: self = .unknown(rawValue)
-            }
+        public init(
+            maxPackageBytes: Int32? = nil,
+            maxPluginsPerPublisher: Int32? = nil,
+            maxPendingPerPublisher: Int32? = nil
+        ) {
+            self.maxPackageBytes = maxPackageBytes
+            self.maxPluginsPerPublisher = maxPluginsPerPublisher
+            self.maxPendingPerPublisher = maxPendingPerPublisher
         }
+    }
 
-        public var rawValue: String {
-            switch self {
-            case .unspecified: "RUNTIME_UNSPECIFIED"
-            case .hosted: "RUNTIME_HOSTED"
-            case .remote: "RUNTIME_REMOTE"
-            case .unknown(let value): value
-            }
+    public struct Submission: Codable, Sendable {
+        public var plugin: Plugin?
+        public var versions: [Version]?
+
+        public init(
+            plugin: Plugin? = nil,
+            versions: [Version]? = nil
+        ) {
+            self.plugin = plugin
+            self.versions = versions
+        }
+    }
+
+    public struct SubmissionFile: Codable, Sendable {
+        public var path: String?
+        public var data: String?
+
+        public init(
+            path: String? = nil,
+            data: String? = nil
+        ) {
+            self.path = path
+            self.data = data
+        }
+    }
+
+    public struct Finding: Codable, Sendable {
+        public var code: String?
+        public var path: String?
+        public var detail: String?
+
+        public init(
+            code: String? = nil,
+            path: String? = nil,
+            detail: String? = nil
+        ) {
+            self.code = code
+            self.path = path
+            self.detail = detail
+        }
+    }
+
+    public struct ContentFile: Codable, Sendable {
+        public var path: String?
+        public var size: Int32?
+        public var sha256: String?
+
+        public init(
+            path: String? = nil,
+            size: Int32? = nil,
+            sha256: String? = nil
+        ) {
+            self.path = path
+            self.size = size
+            self.sha256 = sha256
         }
     }
 
@@ -740,6 +1140,7 @@ extension Berth {
         case pending
         case approved
         case rejected
+        case withdrawn
         /// A value newer than this client, as the server sent it.
         case unknown(String)
 
@@ -749,6 +1150,7 @@ extension Berth {
             case "REVIEW_PENDING": self = .pending
             case "REVIEW_APPROVED": self = .approved
             case "REVIEW_REJECTED": self = .rejected
+            case "REVIEW_WITHDRAWN": self = .withdrawn
             default: self = .unknown(rawValue)
             }
         }
@@ -759,6 +1161,7 @@ extension Berth {
             case .pending: "REVIEW_PENDING"
             case .approved: "REVIEW_APPROVED"
             case .rejected: "REVIEW_REJECTED"
+            case .withdrawn: "REVIEW_WITHDRAWN"
             case .unknown(let value): value
             }
         }
@@ -805,6 +1208,25 @@ extension Berth {
             self.kind = kind
             self.required = required
             self.env = env
+        }
+    }
+
+    public struct PublisherInfo: Codable, Sendable {
+        public var id: String?
+        public var name: String?
+        public var official: Bool?
+        public var verified: Bool?
+
+        public init(
+            id: String? = nil,
+            name: String? = nil,
+            official: Bool? = nil,
+            verified: Bool? = nil
+        ) {
+            self.id = id
+            self.name = name
+            self.official = official
+            self.verified = verified
         }
     }
 }

@@ -1368,11 +1368,1044 @@ func (x *PublishEventResponse) GetId() string {
 	return ""
 }
 
+type ListAppSubmissionsRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Only this state; unspecified lists every state.
+	Review Review `protobuf:"varint,1,opt,name=review,proto3,enum=berth.plugin.v1.Review" json:"review,omitempty"`
+	// next_page_token of the page before, with the same filter.
+	PageToken     string `protobuf:"bytes,2,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListAppSubmissionsRequest) Reset() {
+	*x = ListAppSubmissionsRequest{}
+	mi := &file_berth_plugin_v1_admin_proto_msgTypes[23]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListAppSubmissionsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListAppSubmissionsRequest) ProtoMessage() {}
+
+func (x *ListAppSubmissionsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_berth_plugin_v1_admin_proto_msgTypes[23]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListAppSubmissionsRequest.ProtoReflect.Descriptor instead.
+func (*ListAppSubmissionsRequest) Descriptor() ([]byte, []int) {
+	return file_berth_plugin_v1_admin_proto_rawDescGZIP(), []int{23}
+}
+
+func (x *ListAppSubmissionsRequest) GetReview() Review {
+	if x != nil {
+		return x.Review
+	}
+	return Review_REVIEW_UNSPECIFIED
+}
+
+func (x *ListAppSubmissionsRequest) GetPageToken() string {
+	if x != nil {
+		return x.PageToken
+	}
+	return ""
+}
+
+type ListAppSubmissionsResponse struct {
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	Submissions []*AppSubmission       `protobuf:"bytes,1,rep,name=submissions,proto3" json:"submissions,omitempty"`
+	// Empty on the last page.
+	NextPageToken string `protobuf:"bytes,2,opt,name=next_page_token,json=nextPageToken,proto3" json:"next_page_token,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListAppSubmissionsResponse) Reset() {
+	*x = ListAppSubmissionsResponse{}
+	mi := &file_berth_plugin_v1_admin_proto_msgTypes[24]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListAppSubmissionsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListAppSubmissionsResponse) ProtoMessage() {}
+
+func (x *ListAppSubmissionsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_berth_plugin_v1_admin_proto_msgTypes[24]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListAppSubmissionsResponse.ProtoReflect.Descriptor instead.
+func (*ListAppSubmissionsResponse) Descriptor() ([]byte, []int) {
+	return file_berth_plugin_v1_admin_proto_rawDescGZIP(), []int{24}
+}
+
+func (x *ListAppSubmissionsResponse) GetSubmissions() []*AppSubmission {
+	if x != nil {
+		return x.Submissions
+	}
+	return nil
+}
+
+func (x *ListAppSubmissionsResponse) GetNextPageToken() string {
+	if x != nil {
+		return x.NextPageToken
+	}
+	return ""
+}
+
+// AppSubmission is a submitted version as an app's admin reviews it.
+type AppSubmission struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The plugin as this version describes it: the name, summary and icon that
+	// approving it would publish.
+	Plugin  *Plugin  `protobuf:"bytes,1,opt,name=plugin,proto3" json:"plugin,omitempty"`
+	Version *Version `protobuf:"bytes,2,opt,name=version,proto3" json:"version,omitempty"`
+	// The newest approved version other than this one, unset when there is
+	// none. Only GetAppSubmission fills it.
+	Previous      *Version `protobuf:"bytes,3,opt,name=previous,proto3" json:"previous,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AppSubmission) Reset() {
+	*x = AppSubmission{}
+	mi := &file_berth_plugin_v1_admin_proto_msgTypes[25]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AppSubmission) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AppSubmission) ProtoMessage() {}
+
+func (x *AppSubmission) ProtoReflect() protoreflect.Message {
+	mi := &file_berth_plugin_v1_admin_proto_msgTypes[25]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AppSubmission.ProtoReflect.Descriptor instead.
+func (*AppSubmission) Descriptor() ([]byte, []int) {
+	return file_berth_plugin_v1_admin_proto_rawDescGZIP(), []int{25}
+}
+
+func (x *AppSubmission) GetPlugin() *Plugin {
+	if x != nil {
+		return x.Plugin
+	}
+	return nil
+}
+
+func (x *AppSubmission) GetVersion() *Version {
+	if x != nil {
+		return x.Version
+	}
+	return nil
+}
+
+func (x *AppSubmission) GetPrevious() *Version {
+	if x != nil {
+		return x.Previous
+	}
+	return nil
+}
+
+type GetAppSubmissionRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	PluginId      string                 `protobuf:"bytes,1,opt,name=plugin_id,json=pluginId,proto3" json:"plugin_id,omitempty"`
+	Version       string                 `protobuf:"bytes,2,opt,name=version,proto3" json:"version,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetAppSubmissionRequest) Reset() {
+	*x = GetAppSubmissionRequest{}
+	mi := &file_berth_plugin_v1_admin_proto_msgTypes[26]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetAppSubmissionRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetAppSubmissionRequest) ProtoMessage() {}
+
+func (x *GetAppSubmissionRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_berth_plugin_v1_admin_proto_msgTypes[26]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetAppSubmissionRequest.ProtoReflect.Descriptor instead.
+func (*GetAppSubmissionRequest) Descriptor() ([]byte, []int) {
+	return file_berth_plugin_v1_admin_proto_rawDescGZIP(), []int{26}
+}
+
+func (x *GetAppSubmissionRequest) GetPluginId() string {
+	if x != nil {
+		return x.PluginId
+	}
+	return ""
+}
+
+func (x *GetAppSubmissionRequest) GetVersion() string {
+	if x != nil {
+		return x.Version
+	}
+	return ""
+}
+
+type ReadSubmissionFileRequest struct {
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	PluginId string                 `protobuf:"bytes,1,opt,name=plugin_id,json=pluginId,proto3" json:"plugin_id,omitempty"`
+	Version  string                 `protobuf:"bytes,2,opt,name=version,proto3" json:"version,omitempty"`
+	// One of the version's files.
+	Path          string `protobuf:"bytes,3,opt,name=path,proto3" json:"path,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReadSubmissionFileRequest) Reset() {
+	*x = ReadSubmissionFileRequest{}
+	mi := &file_berth_plugin_v1_admin_proto_msgTypes[27]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReadSubmissionFileRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReadSubmissionFileRequest) ProtoMessage() {}
+
+func (x *ReadSubmissionFileRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_berth_plugin_v1_admin_proto_msgTypes[27]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReadSubmissionFileRequest.ProtoReflect.Descriptor instead.
+func (*ReadSubmissionFileRequest) Descriptor() ([]byte, []int) {
+	return file_berth_plugin_v1_admin_proto_rawDescGZIP(), []int{27}
+}
+
+func (x *ReadSubmissionFileRequest) GetPluginId() string {
+	if x != nil {
+		return x.PluginId
+	}
+	return ""
+}
+
+func (x *ReadSubmissionFileRequest) GetVersion() string {
+	if x != nil {
+		return x.Version
+	}
+	return ""
+}
+
+func (x *ReadSubmissionFileRequest) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+type ReadSubmissionFileResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Path  string                 `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
+	// The whole text of a text file.
+	Text string `protobuf:"bytes,2,opt,name=text,proto3" json:"text,omitempty"`
+	// The bytes of any other.
+	Data          []byte `protobuf:"bytes,3,opt,name=data,proto3" json:"data,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReadSubmissionFileResponse) Reset() {
+	*x = ReadSubmissionFileResponse{}
+	mi := &file_berth_plugin_v1_admin_proto_msgTypes[28]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReadSubmissionFileResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReadSubmissionFileResponse) ProtoMessage() {}
+
+func (x *ReadSubmissionFileResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_berth_plugin_v1_admin_proto_msgTypes[28]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReadSubmissionFileResponse.ProtoReflect.Descriptor instead.
+func (*ReadSubmissionFileResponse) Descriptor() ([]byte, []int) {
+	return file_berth_plugin_v1_admin_proto_rawDescGZIP(), []int{28}
+}
+
+func (x *ReadSubmissionFileResponse) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *ReadSubmissionFileResponse) GetText() string {
+	if x != nil {
+		return x.Text
+	}
+	return ""
+}
+
+func (x *ReadSubmissionFileResponse) GetData() []byte {
+	if x != nil {
+		return x.Data
+	}
+	return nil
+}
+
+type ReviewSubmissionRequest struct {
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	PluginId string                 `protobuf:"bytes,1,opt,name=plugin_id,json=pluginId,proto3" json:"plugin_id,omitempty"`
+	Version  string                 `protobuf:"bytes,2,opt,name=version,proto3" json:"version,omitempty"`
+	// REVIEW_APPROVED or REVIEW_REJECTED.
+	Review Review `protobuf:"varint,3,opt,name=review,proto3,enum=berth.plugin.v1.Review" json:"review,omitempty"`
+	// For the publisher. A rejection needs one.
+	Note string `protobuf:"bytes,4,opt,name=note,proto3" json:"note,omitempty"`
+	// The digest of the version that was looked at.
+	Digest string `protobuf:"bytes,5,opt,name=digest,proto3" json:"digest,omitempty"`
+	// Its review when it was looked at. Unspecified is pending, so that taking
+	// back an approved version has to say so.
+	ExpectedReview Review `protobuf:"varint,6,opt,name=expected_review,json=expectedReview,proto3,enum=berth.plugin.v1.Review" json:"expected_review,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *ReviewSubmissionRequest) Reset() {
+	*x = ReviewSubmissionRequest{}
+	mi := &file_berth_plugin_v1_admin_proto_msgTypes[29]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReviewSubmissionRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReviewSubmissionRequest) ProtoMessage() {}
+
+func (x *ReviewSubmissionRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_berth_plugin_v1_admin_proto_msgTypes[29]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReviewSubmissionRequest.ProtoReflect.Descriptor instead.
+func (*ReviewSubmissionRequest) Descriptor() ([]byte, []int) {
+	return file_berth_plugin_v1_admin_proto_rawDescGZIP(), []int{29}
+}
+
+func (x *ReviewSubmissionRequest) GetPluginId() string {
+	if x != nil {
+		return x.PluginId
+	}
+	return ""
+}
+
+func (x *ReviewSubmissionRequest) GetVersion() string {
+	if x != nil {
+		return x.Version
+	}
+	return ""
+}
+
+func (x *ReviewSubmissionRequest) GetReview() Review {
+	if x != nil {
+		return x.Review
+	}
+	return Review_REVIEW_UNSPECIFIED
+}
+
+func (x *ReviewSubmissionRequest) GetNote() string {
+	if x != nil {
+		return x.Note
+	}
+	return ""
+}
+
+func (x *ReviewSubmissionRequest) GetDigest() string {
+	if x != nil {
+		return x.Digest
+	}
+	return ""
+}
+
+func (x *ReviewSubmissionRequest) GetExpectedReview() Review {
+	if x != nil {
+		return x.ExpectedReview
+	}
+	return Review_REVIEW_UNSPECIFIED
+}
+
+// PublishOfficialRequest is SubmitPluginRequest for the app's own publisher.
+type PublishOfficialRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The admin's choice for a new plugin: "o-" and then up to 30 lowercase
+	// letters, digits and hyphens. No plugin of the platform gets such an ID.
+	// Required.
+	PluginId string `protobuf:"bytes,1,opt,name=plugin_id,json=pluginId,proto3" json:"plugin_id,omitempty"`
+	Name     string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	// A one-line summary.
+	Summary string `protobuf:"bytes,3,opt,name=summary,proto3" json:"summary,omitempty"`
+	// A data: URL of a PNG or WebP image of at most 64 KiB, or empty.
+	Icon string `protobuf:"bytes,4,opt,name=icon,proto3" json:"icon,omitempty"`
+	// A semantic version above every earlier one of the plugin.
+	Version string `protobuf:"bytes,5,opt,name=version,proto3" json:"version,omitempty"`
+	// What is new in it.
+	ReleaseNote string `protobuf:"bytes,6,opt,name=release_note,json=releaseNote,proto3" json:"release_note,omitempty"`
+	// The package as a .zip or .tgz, or its files one by one: exactly one of
+	// the two.
+	Archive []byte            `protobuf:"bytes,7,opt,name=archive,proto3" json:"archive,omitempty"`
+	Files   []*SubmissionFile `protobuf:"bytes,8,rep,name=files,proto3" json:"files,omitempty"`
+	// The name of the official publisher. Required while the app has none, and
+	// ignored afterwards.
+	PublisherName string `protobuf:"bytes,9,opt,name=publisher_name,json=publisherName,proto3" json:"publisher_name,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PublishOfficialRequest) Reset() {
+	*x = PublishOfficialRequest{}
+	mi := &file_berth_plugin_v1_admin_proto_msgTypes[30]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PublishOfficialRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PublishOfficialRequest) ProtoMessage() {}
+
+func (x *PublishOfficialRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_berth_plugin_v1_admin_proto_msgTypes[30]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PublishOfficialRequest.ProtoReflect.Descriptor instead.
+func (*PublishOfficialRequest) Descriptor() ([]byte, []int) {
+	return file_berth_plugin_v1_admin_proto_rawDescGZIP(), []int{30}
+}
+
+func (x *PublishOfficialRequest) GetPluginId() string {
+	if x != nil {
+		return x.PluginId
+	}
+	return ""
+}
+
+func (x *PublishOfficialRequest) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *PublishOfficialRequest) GetSummary() string {
+	if x != nil {
+		return x.Summary
+	}
+	return ""
+}
+
+func (x *PublishOfficialRequest) GetIcon() string {
+	if x != nil {
+		return x.Icon
+	}
+	return ""
+}
+
+func (x *PublishOfficialRequest) GetVersion() string {
+	if x != nil {
+		return x.Version
+	}
+	return ""
+}
+
+func (x *PublishOfficialRequest) GetReleaseNote() string {
+	if x != nil {
+		return x.ReleaseNote
+	}
+	return ""
+}
+
+func (x *PublishOfficialRequest) GetArchive() []byte {
+	if x != nil {
+		return x.Archive
+	}
+	return nil
+}
+
+func (x *PublishOfficialRequest) GetFiles() []*SubmissionFile {
+	if x != nil {
+		return x.Files
+	}
+	return nil
+}
+
+func (x *PublishOfficialRequest) GetPublisherName() string {
+	if x != nil {
+		return x.PublisherName
+	}
+	return ""
+}
+
+type ListPublishersRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// next_page_token of the page before.
+	PageToken     string `protobuf:"bytes,1,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListPublishersRequest) Reset() {
+	*x = ListPublishersRequest{}
+	mi := &file_berth_plugin_v1_admin_proto_msgTypes[31]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListPublishersRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListPublishersRequest) ProtoMessage() {}
+
+func (x *ListPublishersRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_berth_plugin_v1_admin_proto_msgTypes[31]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListPublishersRequest.ProtoReflect.Descriptor instead.
+func (*ListPublishersRequest) Descriptor() ([]byte, []int) {
+	return file_berth_plugin_v1_admin_proto_rawDescGZIP(), []int{31}
+}
+
+func (x *ListPublishersRequest) GetPageToken() string {
+	if x != nil {
+		return x.PageToken
+	}
+	return ""
+}
+
+type ListPublishersResponse struct {
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	Publishers []*Publisher           `protobuf:"bytes,1,rep,name=publishers,proto3" json:"publishers,omitempty"`
+	// Empty on the last page.
+	NextPageToken string `protobuf:"bytes,2,opt,name=next_page_token,json=nextPageToken,proto3" json:"next_page_token,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListPublishersResponse) Reset() {
+	*x = ListPublishersResponse{}
+	mi := &file_berth_plugin_v1_admin_proto_msgTypes[32]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListPublishersResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListPublishersResponse) ProtoMessage() {}
+
+func (x *ListPublishersResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_berth_plugin_v1_admin_proto_msgTypes[32]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListPublishersResponse.ProtoReflect.Descriptor instead.
+func (*ListPublishersResponse) Descriptor() ([]byte, []int) {
+	return file_berth_plugin_v1_admin_proto_rawDescGZIP(), []int{32}
+}
+
+func (x *ListPublishersResponse) GetPublishers() []*Publisher {
+	if x != nil {
+		return x.Publishers
+	}
+	return nil
+}
+
+func (x *ListPublishersResponse) GetNextPageToken() string {
+	if x != nil {
+		return x.NextPageToken
+	}
+	return ""
+}
+
+type UpdatePublisherRequest struct {
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	PublisherId string                 `protobuf:"bytes,1,opt,name=publisher_id,json=publisherId,proto3" json:"publisher_id,omitempty"`
+	Verified    *bool                  `protobuf:"varint,2,opt,name=verified,proto3,oneof" json:"verified,omitempty"`
+	Suspended   *bool                  `protobuf:"varint,3,opt,name=suspended,proto3,oneof" json:"suspended,omitempty"`
+	// Why, for the audit trail.
+	Reason string `protobuf:"bytes,4,opt,name=reason,proto3" json:"reason,omitempty"`
+	// The name that was looked at. Needed to verify.
+	ExpectedName  string `protobuf:"bytes,5,opt,name=expected_name,json=expectedName,proto3" json:"expected_name,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UpdatePublisherRequest) Reset() {
+	*x = UpdatePublisherRequest{}
+	mi := &file_berth_plugin_v1_admin_proto_msgTypes[33]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UpdatePublisherRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UpdatePublisherRequest) ProtoMessage() {}
+
+func (x *UpdatePublisherRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_berth_plugin_v1_admin_proto_msgTypes[33]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UpdatePublisherRequest.ProtoReflect.Descriptor instead.
+func (*UpdatePublisherRequest) Descriptor() ([]byte, []int) {
+	return file_berth_plugin_v1_admin_proto_rawDescGZIP(), []int{33}
+}
+
+func (x *UpdatePublisherRequest) GetPublisherId() string {
+	if x != nil {
+		return x.PublisherId
+	}
+	return ""
+}
+
+func (x *UpdatePublisherRequest) GetVerified() bool {
+	if x != nil && x.Verified != nil {
+		return *x.Verified
+	}
+	return false
+}
+
+func (x *UpdatePublisherRequest) GetSuspended() bool {
+	if x != nil && x.Suspended != nil {
+		return *x.Suspended
+	}
+	return false
+}
+
+func (x *UpdatePublisherRequest) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+func (x *UpdatePublisherRequest) GetExpectedName() string {
+	if x != nil {
+		return x.ExpectedName
+	}
+	return ""
+}
+
+type SuspendPluginRequest struct {
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	PluginId string                 `protobuf:"bytes,1,opt,name=plugin_id,json=pluginId,proto3" json:"plugin_id,omitempty"`
+	// False lifts the suspension.
+	Suspended bool `protobuf:"varint,2,opt,name=suspended,proto3" json:"suspended,omitempty"`
+	// Why, for the audit trail and the publisher.
+	Reason        string `protobuf:"bytes,3,opt,name=reason,proto3" json:"reason,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SuspendPluginRequest) Reset() {
+	*x = SuspendPluginRequest{}
+	mi := &file_berth_plugin_v1_admin_proto_msgTypes[34]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SuspendPluginRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SuspendPluginRequest) ProtoMessage() {}
+
+func (x *SuspendPluginRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_berth_plugin_v1_admin_proto_msgTypes[34]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SuspendPluginRequest.ProtoReflect.Descriptor instead.
+func (*SuspendPluginRequest) Descriptor() ([]byte, []int) {
+	return file_berth_plugin_v1_admin_proto_rawDescGZIP(), []int{34}
+}
+
+func (x *SuspendPluginRequest) GetPluginId() string {
+	if x != nil {
+		return x.PluginId
+	}
+	return ""
+}
+
+func (x *SuspendPluginRequest) GetSuspended() bool {
+	if x != nil {
+		return x.Suspended
+	}
+	return false
+}
+
+func (x *SuspendPluginRequest) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+type ListReportsRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Only this state; unspecified lists every state.
+	State ReportState `protobuf:"varint,1,opt,name=state,proto3,enum=berth.plugin.v1.ReportState" json:"state,omitempty"`
+	// next_page_token of the page before, with the same filter.
+	PageToken     string `protobuf:"bytes,2,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListReportsRequest) Reset() {
+	*x = ListReportsRequest{}
+	mi := &file_berth_plugin_v1_admin_proto_msgTypes[35]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListReportsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListReportsRequest) ProtoMessage() {}
+
+func (x *ListReportsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_berth_plugin_v1_admin_proto_msgTypes[35]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListReportsRequest.ProtoReflect.Descriptor instead.
+func (*ListReportsRequest) Descriptor() ([]byte, []int) {
+	return file_berth_plugin_v1_admin_proto_rawDescGZIP(), []int{35}
+}
+
+func (x *ListReportsRequest) GetState() ReportState {
+	if x != nil {
+		return x.State
+	}
+	return ReportState_REPORT_STATE_UNSPECIFIED
+}
+
+func (x *ListReportsRequest) GetPageToken() string {
+	if x != nil {
+		return x.PageToken
+	}
+	return ""
+}
+
+type ListReportsResponse struct {
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Reports []*Report              `protobuf:"bytes,1,rep,name=reports,proto3" json:"reports,omitempty"`
+	// Empty on the last page.
+	NextPageToken string `protobuf:"bytes,2,opt,name=next_page_token,json=nextPageToken,proto3" json:"next_page_token,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListReportsResponse) Reset() {
+	*x = ListReportsResponse{}
+	mi := &file_berth_plugin_v1_admin_proto_msgTypes[36]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListReportsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListReportsResponse) ProtoMessage() {}
+
+func (x *ListReportsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_berth_plugin_v1_admin_proto_msgTypes[36]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListReportsResponse.ProtoReflect.Descriptor instead.
+func (*ListReportsResponse) Descriptor() ([]byte, []int) {
+	return file_berth_plugin_v1_admin_proto_rawDescGZIP(), []int{36}
+}
+
+func (x *ListReportsResponse) GetReports() []*Report {
+	if x != nil {
+		return x.Reports
+	}
+	return nil
+}
+
+func (x *ListReportsResponse) GetNextPageToken() string {
+	if x != nil {
+		return x.NextPageToken
+	}
+	return ""
+}
+
+type ResolveReportRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	ReportId      string                 `protobuf:"bytes,1,opt,name=report_id,json=reportId,proto3" json:"report_id,omitempty"`
+	Note          string                 `protobuf:"bytes,2,opt,name=note,proto3" json:"note,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ResolveReportRequest) Reset() {
+	*x = ResolveReportRequest{}
+	mi := &file_berth_plugin_v1_admin_proto_msgTypes[37]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ResolveReportRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ResolveReportRequest) ProtoMessage() {}
+
+func (x *ResolveReportRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_berth_plugin_v1_admin_proto_msgTypes[37]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ResolveReportRequest.ProtoReflect.Descriptor instead.
+func (*ResolveReportRequest) Descriptor() ([]byte, []int) {
+	return file_berth_plugin_v1_admin_proto_rawDescGZIP(), []int{37}
+}
+
+func (x *ResolveReportRequest) GetReportId() string {
+	if x != nil {
+		return x.ReportId
+	}
+	return ""
+}
+
+func (x *ResolveReportRequest) GetNote() string {
+	if x != nil {
+		return x.Note
+	}
+	return ""
+}
+
+type GetMarketSettingsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetMarketSettingsRequest) Reset() {
+	*x = GetMarketSettingsRequest{}
+	mi := &file_berth_plugin_v1_admin_proto_msgTypes[38]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetMarketSettingsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetMarketSettingsRequest) ProtoMessage() {}
+
+func (x *GetMarketSettingsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_berth_plugin_v1_admin_proto_msgTypes[38]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetMarketSettingsRequest.ProtoReflect.Descriptor instead.
+func (*GetMarketSettingsRequest) Descriptor() ([]byte, []int) {
+	return file_berth_plugin_v1_admin_proto_rawDescGZIP(), []int{38}
+}
+
+type SetMarketSettingsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Settings      *MarketSettings        `protobuf:"bytes,1,opt,name=settings,proto3" json:"settings,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SetMarketSettingsRequest) Reset() {
+	*x = SetMarketSettingsRequest{}
+	mi := &file_berth_plugin_v1_admin_proto_msgTypes[39]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetMarketSettingsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetMarketSettingsRequest) ProtoMessage() {}
+
+func (x *SetMarketSettingsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_berth_plugin_v1_admin_proto_msgTypes[39]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetMarketSettingsRequest.ProtoReflect.Descriptor instead.
+func (*SetMarketSettingsRequest) Descriptor() ([]byte, []int) {
+	return file_berth_plugin_v1_admin_proto_rawDescGZIP(), []int{39}
+}
+
+func (x *SetMarketSettingsRequest) GetSettings() *MarketSettings {
+	if x != nil {
+		return x.Settings
+	}
+	return nil
+}
+
 var File_berth_plugin_v1_admin_proto protoreflect.FileDescriptor
 
 const file_berth_plugin_v1_admin_proto_rawDesc = "" +
 	"\n" +
-	"\x1bberth/plugin/v1/admin.proto\x12\x0fberth.plugin.v1\x1a\x1dberth/plugin/v1/plugins.proto\x1a\x1fberth/plugin/v1/resources.proto\x1a\x1cgoogle/api/annotations.proto\x1a\x1bgoogle/protobuf/empty.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x15trans/v1/access.proto\"r\n" +
+	"\x1bberth/plugin/v1/admin.proto\x12\x0fberth.plugin.v1\x1a\x1dberth/plugin/v1/plugins.proto\x1a berth/plugin/v1/publishers.proto\x1a\x1fberth/plugin/v1/resources.proto\x1a\x1cgoogle/api/annotations.proto\x1a\x1bgoogle/protobuf/empty.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x15trans/v1/access.proto\"r\n" +
 	"\x10AddSourceRequest\x12\x10\n" +
 	"\x03url\x18\x01 \x01(\tR\x03url\x12\x17\n" +
 	"\anpm_url\x18\x02 \x01(\tR\x06npmUrl\x12\x19\n" +
@@ -1471,7 +2504,80 @@ const file_berth_plugin_v1_admin_proto_rawDesc = "" +
 	"\tdata_json\x18\x05 \x01(\tR\bdataJson\">\n" +
 	"\x14PublishEventResponse\x12\x16\n" +
 	"\x06queued\x18\x01 \x01(\x05R\x06queued\x12\x0e\n" +
-	"\x02id\x18\x02 \x01(\tR\x02id2\xa6\x11\n" +
+	"\x02id\x18\x02 \x01(\tR\x02id\"k\n" +
+	"\x19ListAppSubmissionsRequest\x12/\n" +
+	"\x06review\x18\x01 \x01(\x0e2\x17.berth.plugin.v1.ReviewR\x06review\x12\x1d\n" +
+	"\n" +
+	"page_token\x18\x02 \x01(\tR\tpageToken\"\x86\x01\n" +
+	"\x1aListAppSubmissionsResponse\x12@\n" +
+	"\vsubmissions\x18\x01 \x03(\v2\x1e.berth.plugin.v1.AppSubmissionR\vsubmissions\x12&\n" +
+	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"\xaa\x01\n" +
+	"\rAppSubmission\x12/\n" +
+	"\x06plugin\x18\x01 \x01(\v2\x17.berth.plugin.v1.PluginR\x06plugin\x122\n" +
+	"\aversion\x18\x02 \x01(\v2\x18.berth.plugin.v1.VersionR\aversion\x124\n" +
+	"\bprevious\x18\x03 \x01(\v2\x18.berth.plugin.v1.VersionR\bprevious\"P\n" +
+	"\x17GetAppSubmissionRequest\x12\x1b\n" +
+	"\tplugin_id\x18\x01 \x01(\tR\bpluginId\x12\x18\n" +
+	"\aversion\x18\x02 \x01(\tR\aversion\"f\n" +
+	"\x19ReadSubmissionFileRequest\x12\x1b\n" +
+	"\tplugin_id\x18\x01 \x01(\tR\bpluginId\x12\x18\n" +
+	"\aversion\x18\x02 \x01(\tR\aversion\x12\x12\n" +
+	"\x04path\x18\x03 \x01(\tR\x04path\"X\n" +
+	"\x1aReadSubmissionFileResponse\x12\x12\n" +
+	"\x04path\x18\x01 \x01(\tR\x04path\x12\x12\n" +
+	"\x04text\x18\x02 \x01(\tR\x04text\x12\x12\n" +
+	"\x04data\x18\x03 \x01(\fR\x04data\"\xef\x01\n" +
+	"\x17ReviewSubmissionRequest\x12\x1b\n" +
+	"\tplugin_id\x18\x01 \x01(\tR\bpluginId\x12\x18\n" +
+	"\aversion\x18\x02 \x01(\tR\aversion\x12/\n" +
+	"\x06review\x18\x03 \x01(\x0e2\x17.berth.plugin.v1.ReviewR\x06review\x12\x12\n" +
+	"\x04note\x18\x04 \x01(\tR\x04note\x12\x16\n" +
+	"\x06digest\x18\x05 \x01(\tR\x06digest\x12@\n" +
+	"\x0fexpected_review\x18\x06 \x01(\x0e2\x17.berth.plugin.v1.ReviewR\x0eexpectedReview\"\xac\x02\n" +
+	"\x16PublishOfficialRequest\x12\x1b\n" +
+	"\tplugin_id\x18\x01 \x01(\tR\bpluginId\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x12\x18\n" +
+	"\asummary\x18\x03 \x01(\tR\asummary\x12\x12\n" +
+	"\x04icon\x18\x04 \x01(\tR\x04icon\x12\x18\n" +
+	"\aversion\x18\x05 \x01(\tR\aversion\x12!\n" +
+	"\frelease_note\x18\x06 \x01(\tR\vreleaseNote\x12\x18\n" +
+	"\aarchive\x18\a \x01(\fR\aarchive\x125\n" +
+	"\x05files\x18\b \x03(\v2\x1f.berth.plugin.v1.SubmissionFileR\x05files\x12%\n" +
+	"\x0epublisher_name\x18\t \x01(\tR\rpublisherName\"6\n" +
+	"\x15ListPublishersRequest\x12\x1d\n" +
+	"\n" +
+	"page_token\x18\x01 \x01(\tR\tpageToken\"|\n" +
+	"\x16ListPublishersResponse\x12:\n" +
+	"\n" +
+	"publishers\x18\x01 \x03(\v2\x1a.berth.plugin.v1.PublisherR\n" +
+	"publishers\x12&\n" +
+	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"\xd7\x01\n" +
+	"\x16UpdatePublisherRequest\x12!\n" +
+	"\fpublisher_id\x18\x01 \x01(\tR\vpublisherId\x12\x1f\n" +
+	"\bverified\x18\x02 \x01(\bH\x00R\bverified\x88\x01\x01\x12!\n" +
+	"\tsuspended\x18\x03 \x01(\bH\x01R\tsuspended\x88\x01\x01\x12\x16\n" +
+	"\x06reason\x18\x04 \x01(\tR\x06reason\x12#\n" +
+	"\rexpected_name\x18\x05 \x01(\tR\fexpectedNameB\v\n" +
+	"\t_verifiedB\f\n" +
+	"\n" +
+	"_suspended\"i\n" +
+	"\x14SuspendPluginRequest\x12\x1b\n" +
+	"\tplugin_id\x18\x01 \x01(\tR\bpluginId\x12\x1c\n" +
+	"\tsuspended\x18\x02 \x01(\bR\tsuspended\x12\x16\n" +
+	"\x06reason\x18\x03 \x01(\tR\x06reason\"g\n" +
+	"\x12ListReportsRequest\x122\n" +
+	"\x05state\x18\x01 \x01(\x0e2\x1c.berth.plugin.v1.ReportStateR\x05state\x12\x1d\n" +
+	"\n" +
+	"page_token\x18\x02 \x01(\tR\tpageToken\"p\n" +
+	"\x13ListReportsResponse\x121\n" +
+	"\areports\x18\x01 \x03(\v2\x17.berth.plugin.v1.ReportR\areports\x12&\n" +
+	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"G\n" +
+	"\x14ResolveReportRequest\x12\x1b\n" +
+	"\treport_id\x18\x01 \x01(\tR\breportId\x12\x12\n" +
+	"\x04note\x18\x02 \x01(\tR\x04note\"\x1a\n" +
+	"\x18GetMarketSettingsRequest\"W\n" +
+	"\x18SetMarketSettingsRequest\x12;\n" +
+	"\bsettings\x18\x01 \x01(\v2\x1f.berth.plugin.v1.MarketSettingsR\bsettings2\xb0 \n" +
 	"\fAdminService\x12y\n" +
 	"\tAddSource\x12!.berth.plugin.v1.AddSourceRequest\x1a\x17.berth.plugin.v1.Source\"0\x9a\xff\x1a\x10\x12\x0eberth.operator\x82\xd3\xe4\x93\x02\x16:\x01*\"\x11/v1/admin/sources\x12\x87\x01\n" +
 	"\vListSources\x12#.berth.plugin.v1.ListSourcesRequest\x1a$.berth.plugin.v1.ListSourcesResponse\"-\x9a\xff\x1a\x10\x12\x0eberth.operator\x82\xd3\xe4\x93\x02\x13\x12\x11/v1/admin/sources\x12\x87\x01\n" +
@@ -1488,7 +2594,19 @@ const file_berth_plugin_v1_admin_proto_rawDesc = "" +
 	"\x10ListAppApprovals\x12(.berth.plugin.v1.ListAppApprovalsRequest\x1a&.berth.plugin.v1.ListApprovalsResponse\"0\x9a\xff\x1a\r\x12\vberth.admin\x82\xd3\xe4\x93\x02\x19\x12\x17/v1/admin/app/approvals\x12\xa3\x01\n" +
 	"\x11DecideAppApproval\x12).berth.plugin.v1.DecideAppApprovalRequest\x1a\x19.berth.plugin.v1.Approval\"H\x9a\xff\x1a\r\x12\vberth.admin\x82\xd3\xe4\x93\x021:\x01*\",/v1/admin/app/approvals/{approval_id}:decide\x12\x8d\x01\n" +
 	"\fPublishEvent\x12$.berth.plugin.v1.PublishEventRequest\x1a%.berth.plugin.v1.PublishEventResponse\"0\x9a\xff\x1a\r\x12\vberth.admin\x82\xd3\xe4\x93\x02\x19:\x01*\"\x14/v1/admin/app/events\x12\x80\x01\n" +
-	"\tListAudit\x12!.berth.plugin.v1.ListAuditRequest\x1a\".berth.plugin.v1.ListAuditResponse\",\x9a\xff\x1a\r\x12\vberth.admin\x82\xd3\xe4\x93\x02\x15\x12\x13/v1/admin/app/auditB?Z=github.com/luminyra/berth/api/gen/go/berth/plugin/v1;pluginv1b\x06proto3"
+	"\tListAudit\x12!.berth.plugin.v1.ListAuditRequest\x1a\".berth.plugin.v1.ListAuditResponse\",\x9a\xff\x1a\r\x12\vberth.admin\x82\xd3\xe4\x93\x02\x15\x12\x13/v1/admin/app/audit\x12\xa1\x01\n" +
+	"\x12ListAppSubmissions\x12*.berth.plugin.v1.ListAppSubmissionsRequest\x1a+.berth.plugin.v1.ListAppSubmissionsResponse\"2\x9a\xff\x1a\r\x12\vberth.admin\x82\xd3\xe4\x93\x02\x1b\x12\x19/v1/admin/app/submissions\x12\xaf\x01\n" +
+	"\x10GetAppSubmission\x12(.berth.plugin.v1.GetAppSubmissionRequest\x1a\x1e.berth.plugin.v1.AppSubmission\"Q\x9a\xff\x1a\r\x12\vberth.admin\x82\xd3\xe4\x93\x02:\x128/v1/admin/app/submissions/{plugin_id}/versions/{version}\x12\xc5\x01\n" +
+	"\x12ReadSubmissionFile\x12*.berth.plugin.v1.ReadSubmissionFileRequest\x1a+.berth.plugin.v1.ReadSubmissionFileResponse\"V\x9a\xff\x1a\r\x12\vberth.admin\x82\xd3\xe4\x93\x02?\x12=/v1/admin/app/submissions/{plugin_id}/versions/{version}/file\x12\xb3\x01\n" +
+	"\x10ReviewSubmission\x12(.berth.plugin.v1.ReviewSubmissionRequest\x1a\x18.berth.plugin.v1.Version\"[\x9a\xff\x1a\r\x12\vberth.admin\x82\xd3\xe4\x93\x02D:\x01*\"?/v1/admin/app/submissions/{plugin_id}/versions/{version}:review\x12\x95\x01\n" +
+	"\x0fPublishOfficial\x12'.berth.plugin.v1.PublishOfficialRequest\x1a%.berth.plugin.v1.SubmitPluginResponse\"2\x9a\xff\x1a\r\x12\vberth.admin\x82\xd3\xe4\x93\x02\x1b:\x01*\"\x16/v1/admin/app/official\x12\x94\x01\n" +
+	"\x0eListPublishers\x12&.berth.plugin.v1.ListPublishersRequest\x1a'.berth.plugin.v1.ListPublishersResponse\"1\x9a\xff\x1a\r\x12\vberth.admin\x82\xd3\xe4\x93\x02\x1a\x12\x18/v1/admin/app/publishers\x12\x9b\x01\n" +
+	"\x0fUpdatePublisher\x12'.berth.plugin.v1.UpdatePublisherRequest\x1a\x1a.berth.plugin.v1.Publisher\"C\x9a\xff\x1a\r\x12\vberth.admin\x82\xd3\xe4\x93\x02,:\x01*2'/v1/admin/app/publishers/{publisher_id}\x12\x96\x01\n" +
+	"\rSuspendPlugin\x12%.berth.plugin.v1.SuspendPluginRequest\x1a\x17.berth.plugin.v1.Plugin\"E\x9a\xff\x1a\r\x12\vberth.admin\x82\xd3\xe4\x93\x02.:\x01*\")/v1/admin/app/content/{plugin_id}:suspend\x12\x88\x01\n" +
+	"\vListReports\x12#.berth.plugin.v1.ListReportsRequest\x1a$.berth.plugin.v1.ListReportsResponse\".\x9a\xff\x1a\r\x12\vberth.admin\x82\xd3\xe4\x93\x02\x17\x12\x15/v1/admin/app/reports\x12\x96\x01\n" +
+	"\rResolveReport\x12%.berth.plugin.v1.ResolveReportRequest\x1a\x17.berth.plugin.v1.Report\"E\x9a\xff\x1a\r\x12\vberth.admin\x82\xd3\xe4\x93\x02.:\x01*\")/v1/admin/app/reports/{report_id}:resolve\x12\x8e\x01\n" +
+	"\x11GetMarketSettings\x12).berth.plugin.v1.GetMarketSettingsRequest\x1a\x1f.berth.plugin.v1.MarketSettings\"-\x9a\xff\x1a\r\x12\vberth.admin\x82\xd3\xe4\x93\x02\x16\x12\x14/v1/admin/app/market\x12\x98\x01\n" +
+	"\x11SetMarketSettings\x12).berth.plugin.v1.SetMarketSettingsRequest\x1a\x1f.berth.plugin.v1.MarketSettings\"7\x9a\xff\x1a\r\x12\vberth.admin\x82\xd3\xe4\x93\x02 :\bsettings\x1a\x14/v1/admin/app/marketB?Z=github.com/luminyra/berth/api/gen/go/berth/plugin/v1;pluginv1b\x06proto3"
 
 var (
 	file_berth_plugin_v1_admin_proto_rawDescOnce sync.Once
@@ -1502,91 +2620,150 @@ func file_berth_plugin_v1_admin_proto_rawDescGZIP() []byte {
 	return file_berth_plugin_v1_admin_proto_rawDescData
 }
 
-var file_berth_plugin_v1_admin_proto_msgTypes = make([]protoimpl.MessageInfo, 24)
+var file_berth_plugin_v1_admin_proto_msgTypes = make([]protoimpl.MessageInfo, 41)
 var file_berth_plugin_v1_admin_proto_goTypes = []any{
-	(*AddSourceRequest)(nil),         // 0: berth.plugin.v1.AddSourceRequest
-	(*ListSourcesRequest)(nil),       // 1: berth.plugin.v1.ListSourcesRequest
-	(*ListSourcesResponse)(nil),      // 2: berth.plugin.v1.ListSourcesResponse
-	(*RemoveSourceRequest)(nil),      // 3: berth.plugin.v1.RemoveSourceRequest
-	(*SyncSourceRequest)(nil),        // 4: berth.plugin.v1.SyncSourceRequest
-	(*SyncSourceResponse)(nil),       // 5: berth.plugin.v1.SyncSourceResponse
-	(*ImportPackageRequest)(nil),     // 6: berth.plugin.v1.ImportPackageRequest
-	(*AddRemotePluginRequest)(nil),   // 7: berth.plugin.v1.AddRemotePluginRequest
-	(*ListVersionsRequest)(nil),      // 8: berth.plugin.v1.ListVersionsRequest
-	(*ListVersionsResponse)(nil),     // 9: berth.plugin.v1.ListVersionsResponse
-	(*ReviewVersionRequest)(nil),     // 10: berth.plugin.v1.ReviewVersionRequest
-	(*ListCatalogRequest)(nil),       // 11: berth.plugin.v1.ListCatalogRequest
-	(*ListCatalogResponse)(nil),      // 12: berth.plugin.v1.ListCatalogResponse
-	(*SetAppPluginRequest)(nil),      // 13: berth.plugin.v1.SetAppPluginRequest
-	(*ListAppPluginsRequest)(nil),    // 14: berth.plugin.v1.ListAppPluginsRequest
-	(*ListAppPluginsResponse)(nil),   // 15: berth.plugin.v1.ListAppPluginsResponse
-	(*ListAppApprovalsRequest)(nil),  // 16: berth.plugin.v1.ListAppApprovalsRequest
-	(*DecideAppApprovalRequest)(nil), // 17: berth.plugin.v1.DecideAppApprovalRequest
-	(*ListAuditRequest)(nil),         // 18: berth.plugin.v1.ListAuditRequest
-	(*AuditEvent)(nil),               // 19: berth.plugin.v1.AuditEvent
-	(*ListAuditResponse)(nil),        // 20: berth.plugin.v1.ListAuditResponse
-	(*PublishEventRequest)(nil),      // 21: berth.plugin.v1.PublishEventRequest
-	(*PublishEventResponse)(nil),     // 22: berth.plugin.v1.PublishEventResponse
-	nil,                              // 23: berth.plugin.v1.SetAppPluginRequest.ToolPermissionsEntry
-	(*Source)(nil),                   // 24: berth.plugin.v1.Source
-	(*Version)(nil),                  // 25: berth.plugin.v1.Version
-	(Review)(0),                      // 26: berth.plugin.v1.Review
-	(*Plugin)(nil),                   // 27: berth.plugin.v1.Plugin
-	(*AppPlugin)(nil),                // 28: berth.plugin.v1.AppPlugin
-	(ApprovalState)(0),               // 29: berth.plugin.v1.ApprovalState
-	(*timestamppb.Timestamp)(nil),    // 30: google.protobuf.Timestamp
-	(Permission)(0),                  // 31: berth.plugin.v1.Permission
-	(*emptypb.Empty)(nil),            // 32: google.protobuf.Empty
-	(*ListApprovalsResponse)(nil),    // 33: berth.plugin.v1.ListApprovalsResponse
-	(*Approval)(nil),                 // 34: berth.plugin.v1.Approval
+	(*AddSourceRequest)(nil),           // 0: berth.plugin.v1.AddSourceRequest
+	(*ListSourcesRequest)(nil),         // 1: berth.plugin.v1.ListSourcesRequest
+	(*ListSourcesResponse)(nil),        // 2: berth.plugin.v1.ListSourcesResponse
+	(*RemoveSourceRequest)(nil),        // 3: berth.plugin.v1.RemoveSourceRequest
+	(*SyncSourceRequest)(nil),          // 4: berth.plugin.v1.SyncSourceRequest
+	(*SyncSourceResponse)(nil),         // 5: berth.plugin.v1.SyncSourceResponse
+	(*ImportPackageRequest)(nil),       // 6: berth.plugin.v1.ImportPackageRequest
+	(*AddRemotePluginRequest)(nil),     // 7: berth.plugin.v1.AddRemotePluginRequest
+	(*ListVersionsRequest)(nil),        // 8: berth.plugin.v1.ListVersionsRequest
+	(*ListVersionsResponse)(nil),       // 9: berth.plugin.v1.ListVersionsResponse
+	(*ReviewVersionRequest)(nil),       // 10: berth.plugin.v1.ReviewVersionRequest
+	(*ListCatalogRequest)(nil),         // 11: berth.plugin.v1.ListCatalogRequest
+	(*ListCatalogResponse)(nil),        // 12: berth.plugin.v1.ListCatalogResponse
+	(*SetAppPluginRequest)(nil),        // 13: berth.plugin.v1.SetAppPluginRequest
+	(*ListAppPluginsRequest)(nil),      // 14: berth.plugin.v1.ListAppPluginsRequest
+	(*ListAppPluginsResponse)(nil),     // 15: berth.plugin.v1.ListAppPluginsResponse
+	(*ListAppApprovalsRequest)(nil),    // 16: berth.plugin.v1.ListAppApprovalsRequest
+	(*DecideAppApprovalRequest)(nil),   // 17: berth.plugin.v1.DecideAppApprovalRequest
+	(*ListAuditRequest)(nil),           // 18: berth.plugin.v1.ListAuditRequest
+	(*AuditEvent)(nil),                 // 19: berth.plugin.v1.AuditEvent
+	(*ListAuditResponse)(nil),          // 20: berth.plugin.v1.ListAuditResponse
+	(*PublishEventRequest)(nil),        // 21: berth.plugin.v1.PublishEventRequest
+	(*PublishEventResponse)(nil),       // 22: berth.plugin.v1.PublishEventResponse
+	(*ListAppSubmissionsRequest)(nil),  // 23: berth.plugin.v1.ListAppSubmissionsRequest
+	(*ListAppSubmissionsResponse)(nil), // 24: berth.plugin.v1.ListAppSubmissionsResponse
+	(*AppSubmission)(nil),              // 25: berth.plugin.v1.AppSubmission
+	(*GetAppSubmissionRequest)(nil),    // 26: berth.plugin.v1.GetAppSubmissionRequest
+	(*ReadSubmissionFileRequest)(nil),  // 27: berth.plugin.v1.ReadSubmissionFileRequest
+	(*ReadSubmissionFileResponse)(nil), // 28: berth.plugin.v1.ReadSubmissionFileResponse
+	(*ReviewSubmissionRequest)(nil),    // 29: berth.plugin.v1.ReviewSubmissionRequest
+	(*PublishOfficialRequest)(nil),     // 30: berth.plugin.v1.PublishOfficialRequest
+	(*ListPublishersRequest)(nil),      // 31: berth.plugin.v1.ListPublishersRequest
+	(*ListPublishersResponse)(nil),     // 32: berth.plugin.v1.ListPublishersResponse
+	(*UpdatePublisherRequest)(nil),     // 33: berth.plugin.v1.UpdatePublisherRequest
+	(*SuspendPluginRequest)(nil),       // 34: berth.plugin.v1.SuspendPluginRequest
+	(*ListReportsRequest)(nil),         // 35: berth.plugin.v1.ListReportsRequest
+	(*ListReportsResponse)(nil),        // 36: berth.plugin.v1.ListReportsResponse
+	(*ResolveReportRequest)(nil),       // 37: berth.plugin.v1.ResolveReportRequest
+	(*GetMarketSettingsRequest)(nil),   // 38: berth.plugin.v1.GetMarketSettingsRequest
+	(*SetMarketSettingsRequest)(nil),   // 39: berth.plugin.v1.SetMarketSettingsRequest
+	nil,                                // 40: berth.plugin.v1.SetAppPluginRequest.ToolPermissionsEntry
+	(*Source)(nil),                     // 41: berth.plugin.v1.Source
+	(*Version)(nil),                    // 42: berth.plugin.v1.Version
+	(Review)(0),                        // 43: berth.plugin.v1.Review
+	(*Plugin)(nil),                     // 44: berth.plugin.v1.Plugin
+	(*AppPlugin)(nil),                  // 45: berth.plugin.v1.AppPlugin
+	(ApprovalState)(0),                 // 46: berth.plugin.v1.ApprovalState
+	(*timestamppb.Timestamp)(nil),      // 47: google.protobuf.Timestamp
+	(*SubmissionFile)(nil),             // 48: berth.plugin.v1.SubmissionFile
+	(*Publisher)(nil),                  // 49: berth.plugin.v1.Publisher
+	(ReportState)(0),                   // 50: berth.plugin.v1.ReportState
+	(*Report)(nil),                     // 51: berth.plugin.v1.Report
+	(*MarketSettings)(nil),             // 52: berth.plugin.v1.MarketSettings
+	(Permission)(0),                    // 53: berth.plugin.v1.Permission
+	(*emptypb.Empty)(nil),              // 54: google.protobuf.Empty
+	(*ListApprovalsResponse)(nil),      // 55: berth.plugin.v1.ListApprovalsResponse
+	(*Approval)(nil),                   // 56: berth.plugin.v1.Approval
+	(*SubmitPluginResponse)(nil),       // 57: berth.plugin.v1.SubmitPluginResponse
 }
 var file_berth_plugin_v1_admin_proto_depIdxs = []int32{
-	24, // 0: berth.plugin.v1.ListSourcesResponse.sources:type_name -> berth.plugin.v1.Source
-	24, // 1: berth.plugin.v1.SyncSourceResponse.source:type_name -> berth.plugin.v1.Source
-	25, // 2: berth.plugin.v1.ListVersionsResponse.versions:type_name -> berth.plugin.v1.Version
-	26, // 3: berth.plugin.v1.ReviewVersionRequest.review:type_name -> berth.plugin.v1.Review
-	27, // 4: berth.plugin.v1.ListCatalogResponse.plugins:type_name -> berth.plugin.v1.Plugin
-	23, // 5: berth.plugin.v1.SetAppPluginRequest.tool_permissions:type_name -> berth.plugin.v1.SetAppPluginRequest.ToolPermissionsEntry
-	28, // 6: berth.plugin.v1.ListAppPluginsResponse.plugins:type_name -> berth.plugin.v1.AppPlugin
-	29, // 7: berth.plugin.v1.ListAppApprovalsRequest.state:type_name -> berth.plugin.v1.ApprovalState
-	30, // 8: berth.plugin.v1.AuditEvent.occur_time:type_name -> google.protobuf.Timestamp
+	41, // 0: berth.plugin.v1.ListSourcesResponse.sources:type_name -> berth.plugin.v1.Source
+	41, // 1: berth.plugin.v1.SyncSourceResponse.source:type_name -> berth.plugin.v1.Source
+	42, // 2: berth.plugin.v1.ListVersionsResponse.versions:type_name -> berth.plugin.v1.Version
+	43, // 3: berth.plugin.v1.ReviewVersionRequest.review:type_name -> berth.plugin.v1.Review
+	44, // 4: berth.plugin.v1.ListCatalogResponse.plugins:type_name -> berth.plugin.v1.Plugin
+	40, // 5: berth.plugin.v1.SetAppPluginRequest.tool_permissions:type_name -> berth.plugin.v1.SetAppPluginRequest.ToolPermissionsEntry
+	45, // 6: berth.plugin.v1.ListAppPluginsResponse.plugins:type_name -> berth.plugin.v1.AppPlugin
+	46, // 7: berth.plugin.v1.ListAppApprovalsRequest.state:type_name -> berth.plugin.v1.ApprovalState
+	47, // 8: berth.plugin.v1.AuditEvent.occur_time:type_name -> google.protobuf.Timestamp
 	19, // 9: berth.plugin.v1.ListAuditResponse.events:type_name -> berth.plugin.v1.AuditEvent
-	31, // 10: berth.plugin.v1.SetAppPluginRequest.ToolPermissionsEntry.value:type_name -> berth.plugin.v1.Permission
-	0,  // 11: berth.plugin.v1.AdminService.AddSource:input_type -> berth.plugin.v1.AddSourceRequest
-	1,  // 12: berth.plugin.v1.AdminService.ListSources:input_type -> berth.plugin.v1.ListSourcesRequest
-	3,  // 13: berth.plugin.v1.AdminService.RemoveSource:input_type -> berth.plugin.v1.RemoveSourceRequest
-	4,  // 14: berth.plugin.v1.AdminService.SyncSource:input_type -> berth.plugin.v1.SyncSourceRequest
-	6,  // 15: berth.plugin.v1.AdminService.ImportPackage:input_type -> berth.plugin.v1.ImportPackageRequest
-	7,  // 16: berth.plugin.v1.AdminService.AddRemotePlugin:input_type -> berth.plugin.v1.AddRemotePluginRequest
-	8,  // 17: berth.plugin.v1.AdminService.ListVersions:input_type -> berth.plugin.v1.ListVersionsRequest
-	10, // 18: berth.plugin.v1.AdminService.ReviewVersion:input_type -> berth.plugin.v1.ReviewVersionRequest
-	11, // 19: berth.plugin.v1.AdminService.ListCatalog:input_type -> berth.plugin.v1.ListCatalogRequest
-	13, // 20: berth.plugin.v1.AdminService.SetAppPlugin:input_type -> berth.plugin.v1.SetAppPluginRequest
-	14, // 21: berth.plugin.v1.AdminService.ListAppPlugins:input_type -> berth.plugin.v1.ListAppPluginsRequest
-	16, // 22: berth.plugin.v1.AdminService.ListAppApprovals:input_type -> berth.plugin.v1.ListAppApprovalsRequest
-	17, // 23: berth.plugin.v1.AdminService.DecideAppApproval:input_type -> berth.plugin.v1.DecideAppApprovalRequest
-	21, // 24: berth.plugin.v1.AdminService.PublishEvent:input_type -> berth.plugin.v1.PublishEventRequest
-	18, // 25: berth.plugin.v1.AdminService.ListAudit:input_type -> berth.plugin.v1.ListAuditRequest
-	24, // 26: berth.plugin.v1.AdminService.AddSource:output_type -> berth.plugin.v1.Source
-	2,  // 27: berth.plugin.v1.AdminService.ListSources:output_type -> berth.plugin.v1.ListSourcesResponse
-	32, // 28: berth.plugin.v1.AdminService.RemoveSource:output_type -> google.protobuf.Empty
-	5,  // 29: berth.plugin.v1.AdminService.SyncSource:output_type -> berth.plugin.v1.SyncSourceResponse
-	25, // 30: berth.plugin.v1.AdminService.ImportPackage:output_type -> berth.plugin.v1.Version
-	25, // 31: berth.plugin.v1.AdminService.AddRemotePlugin:output_type -> berth.plugin.v1.Version
-	9,  // 32: berth.plugin.v1.AdminService.ListVersions:output_type -> berth.plugin.v1.ListVersionsResponse
-	25, // 33: berth.plugin.v1.AdminService.ReviewVersion:output_type -> berth.plugin.v1.Version
-	12, // 34: berth.plugin.v1.AdminService.ListCatalog:output_type -> berth.plugin.v1.ListCatalogResponse
-	28, // 35: berth.plugin.v1.AdminService.SetAppPlugin:output_type -> berth.plugin.v1.AppPlugin
-	15, // 36: berth.plugin.v1.AdminService.ListAppPlugins:output_type -> berth.plugin.v1.ListAppPluginsResponse
-	33, // 37: berth.plugin.v1.AdminService.ListAppApprovals:output_type -> berth.plugin.v1.ListApprovalsResponse
-	34, // 38: berth.plugin.v1.AdminService.DecideAppApproval:output_type -> berth.plugin.v1.Approval
-	22, // 39: berth.plugin.v1.AdminService.PublishEvent:output_type -> berth.plugin.v1.PublishEventResponse
-	20, // 40: berth.plugin.v1.AdminService.ListAudit:output_type -> berth.plugin.v1.ListAuditResponse
-	26, // [26:41] is the sub-list for method output_type
-	11, // [11:26] is the sub-list for method input_type
-	11, // [11:11] is the sub-list for extension type_name
-	11, // [11:11] is the sub-list for extension extendee
-	0,  // [0:11] is the sub-list for field type_name
+	43, // 10: berth.plugin.v1.ListAppSubmissionsRequest.review:type_name -> berth.plugin.v1.Review
+	25, // 11: berth.plugin.v1.ListAppSubmissionsResponse.submissions:type_name -> berth.plugin.v1.AppSubmission
+	44, // 12: berth.plugin.v1.AppSubmission.plugin:type_name -> berth.plugin.v1.Plugin
+	42, // 13: berth.plugin.v1.AppSubmission.version:type_name -> berth.plugin.v1.Version
+	42, // 14: berth.plugin.v1.AppSubmission.previous:type_name -> berth.plugin.v1.Version
+	43, // 15: berth.plugin.v1.ReviewSubmissionRequest.review:type_name -> berth.plugin.v1.Review
+	43, // 16: berth.plugin.v1.ReviewSubmissionRequest.expected_review:type_name -> berth.plugin.v1.Review
+	48, // 17: berth.plugin.v1.PublishOfficialRequest.files:type_name -> berth.plugin.v1.SubmissionFile
+	49, // 18: berth.plugin.v1.ListPublishersResponse.publishers:type_name -> berth.plugin.v1.Publisher
+	50, // 19: berth.plugin.v1.ListReportsRequest.state:type_name -> berth.plugin.v1.ReportState
+	51, // 20: berth.plugin.v1.ListReportsResponse.reports:type_name -> berth.plugin.v1.Report
+	52, // 21: berth.plugin.v1.SetMarketSettingsRequest.settings:type_name -> berth.plugin.v1.MarketSettings
+	53, // 22: berth.plugin.v1.SetAppPluginRequest.ToolPermissionsEntry.value:type_name -> berth.plugin.v1.Permission
+	0,  // 23: berth.plugin.v1.AdminService.AddSource:input_type -> berth.plugin.v1.AddSourceRequest
+	1,  // 24: berth.plugin.v1.AdminService.ListSources:input_type -> berth.plugin.v1.ListSourcesRequest
+	3,  // 25: berth.plugin.v1.AdminService.RemoveSource:input_type -> berth.plugin.v1.RemoveSourceRequest
+	4,  // 26: berth.plugin.v1.AdminService.SyncSource:input_type -> berth.plugin.v1.SyncSourceRequest
+	6,  // 27: berth.plugin.v1.AdminService.ImportPackage:input_type -> berth.plugin.v1.ImportPackageRequest
+	7,  // 28: berth.plugin.v1.AdminService.AddRemotePlugin:input_type -> berth.plugin.v1.AddRemotePluginRequest
+	8,  // 29: berth.plugin.v1.AdminService.ListVersions:input_type -> berth.plugin.v1.ListVersionsRequest
+	10, // 30: berth.plugin.v1.AdminService.ReviewVersion:input_type -> berth.plugin.v1.ReviewVersionRequest
+	11, // 31: berth.plugin.v1.AdminService.ListCatalog:input_type -> berth.plugin.v1.ListCatalogRequest
+	13, // 32: berth.plugin.v1.AdminService.SetAppPlugin:input_type -> berth.plugin.v1.SetAppPluginRequest
+	14, // 33: berth.plugin.v1.AdminService.ListAppPlugins:input_type -> berth.plugin.v1.ListAppPluginsRequest
+	16, // 34: berth.plugin.v1.AdminService.ListAppApprovals:input_type -> berth.plugin.v1.ListAppApprovalsRequest
+	17, // 35: berth.plugin.v1.AdminService.DecideAppApproval:input_type -> berth.plugin.v1.DecideAppApprovalRequest
+	21, // 36: berth.plugin.v1.AdminService.PublishEvent:input_type -> berth.plugin.v1.PublishEventRequest
+	18, // 37: berth.plugin.v1.AdminService.ListAudit:input_type -> berth.plugin.v1.ListAuditRequest
+	23, // 38: berth.plugin.v1.AdminService.ListAppSubmissions:input_type -> berth.plugin.v1.ListAppSubmissionsRequest
+	26, // 39: berth.plugin.v1.AdminService.GetAppSubmission:input_type -> berth.plugin.v1.GetAppSubmissionRequest
+	27, // 40: berth.plugin.v1.AdminService.ReadSubmissionFile:input_type -> berth.plugin.v1.ReadSubmissionFileRequest
+	29, // 41: berth.plugin.v1.AdminService.ReviewSubmission:input_type -> berth.plugin.v1.ReviewSubmissionRequest
+	30, // 42: berth.plugin.v1.AdminService.PublishOfficial:input_type -> berth.plugin.v1.PublishOfficialRequest
+	31, // 43: berth.plugin.v1.AdminService.ListPublishers:input_type -> berth.plugin.v1.ListPublishersRequest
+	33, // 44: berth.plugin.v1.AdminService.UpdatePublisher:input_type -> berth.plugin.v1.UpdatePublisherRequest
+	34, // 45: berth.plugin.v1.AdminService.SuspendPlugin:input_type -> berth.plugin.v1.SuspendPluginRequest
+	35, // 46: berth.plugin.v1.AdminService.ListReports:input_type -> berth.plugin.v1.ListReportsRequest
+	37, // 47: berth.plugin.v1.AdminService.ResolveReport:input_type -> berth.plugin.v1.ResolveReportRequest
+	38, // 48: berth.plugin.v1.AdminService.GetMarketSettings:input_type -> berth.plugin.v1.GetMarketSettingsRequest
+	39, // 49: berth.plugin.v1.AdminService.SetMarketSettings:input_type -> berth.plugin.v1.SetMarketSettingsRequest
+	41, // 50: berth.plugin.v1.AdminService.AddSource:output_type -> berth.plugin.v1.Source
+	2,  // 51: berth.plugin.v1.AdminService.ListSources:output_type -> berth.plugin.v1.ListSourcesResponse
+	54, // 52: berth.plugin.v1.AdminService.RemoveSource:output_type -> google.protobuf.Empty
+	5,  // 53: berth.plugin.v1.AdminService.SyncSource:output_type -> berth.plugin.v1.SyncSourceResponse
+	42, // 54: berth.plugin.v1.AdminService.ImportPackage:output_type -> berth.plugin.v1.Version
+	42, // 55: berth.plugin.v1.AdminService.AddRemotePlugin:output_type -> berth.plugin.v1.Version
+	9,  // 56: berth.plugin.v1.AdminService.ListVersions:output_type -> berth.plugin.v1.ListVersionsResponse
+	42, // 57: berth.plugin.v1.AdminService.ReviewVersion:output_type -> berth.plugin.v1.Version
+	12, // 58: berth.plugin.v1.AdminService.ListCatalog:output_type -> berth.plugin.v1.ListCatalogResponse
+	45, // 59: berth.plugin.v1.AdminService.SetAppPlugin:output_type -> berth.plugin.v1.AppPlugin
+	15, // 60: berth.plugin.v1.AdminService.ListAppPlugins:output_type -> berth.plugin.v1.ListAppPluginsResponse
+	55, // 61: berth.plugin.v1.AdminService.ListAppApprovals:output_type -> berth.plugin.v1.ListApprovalsResponse
+	56, // 62: berth.plugin.v1.AdminService.DecideAppApproval:output_type -> berth.plugin.v1.Approval
+	22, // 63: berth.plugin.v1.AdminService.PublishEvent:output_type -> berth.plugin.v1.PublishEventResponse
+	20, // 64: berth.plugin.v1.AdminService.ListAudit:output_type -> berth.plugin.v1.ListAuditResponse
+	24, // 65: berth.plugin.v1.AdminService.ListAppSubmissions:output_type -> berth.plugin.v1.ListAppSubmissionsResponse
+	25, // 66: berth.plugin.v1.AdminService.GetAppSubmission:output_type -> berth.plugin.v1.AppSubmission
+	28, // 67: berth.plugin.v1.AdminService.ReadSubmissionFile:output_type -> berth.plugin.v1.ReadSubmissionFileResponse
+	42, // 68: berth.plugin.v1.AdminService.ReviewSubmission:output_type -> berth.plugin.v1.Version
+	57, // 69: berth.plugin.v1.AdminService.PublishOfficial:output_type -> berth.plugin.v1.SubmitPluginResponse
+	32, // 70: berth.plugin.v1.AdminService.ListPublishers:output_type -> berth.plugin.v1.ListPublishersResponse
+	49, // 71: berth.plugin.v1.AdminService.UpdatePublisher:output_type -> berth.plugin.v1.Publisher
+	44, // 72: berth.plugin.v1.AdminService.SuspendPlugin:output_type -> berth.plugin.v1.Plugin
+	36, // 73: berth.plugin.v1.AdminService.ListReports:output_type -> berth.plugin.v1.ListReportsResponse
+	51, // 74: berth.plugin.v1.AdminService.ResolveReport:output_type -> berth.plugin.v1.Report
+	52, // 75: berth.plugin.v1.AdminService.GetMarketSettings:output_type -> berth.plugin.v1.MarketSettings
+	52, // 76: berth.plugin.v1.AdminService.SetMarketSettings:output_type -> berth.plugin.v1.MarketSettings
+	50, // [50:77] is the sub-list for method output_type
+	23, // [23:50] is the sub-list for method input_type
+	23, // [23:23] is the sub-list for extension type_name
+	23, // [23:23] is the sub-list for extension extendee
+	0,  // [0:23] is the sub-list for field type_name
 }
 
 func init() { file_berth_plugin_v1_admin_proto_init() }
@@ -1595,14 +2772,16 @@ func file_berth_plugin_v1_admin_proto_init() {
 		return
 	}
 	file_berth_plugin_v1_plugins_proto_init()
+	file_berth_plugin_v1_publishers_proto_init()
 	file_berth_plugin_v1_resources_proto_init()
+	file_berth_plugin_v1_admin_proto_msgTypes[33].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_berth_plugin_v1_admin_proto_rawDesc), len(file_berth_plugin_v1_admin_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   24,
+			NumMessages:   41,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

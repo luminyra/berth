@@ -21,6 +21,8 @@ func RegisterPluginServiceTrans(gw *rest.Gateway, impl PluginServiceServer) erro
 		Bindings: []rest.Binding{
 			rest.Unary("GET /v1/plugins", client.ListPlugins),
 			rest.Unary("GET /v1/plugins/{plugin_id}", client.GetPlugin),
+			rest.Unary("GET /v1/plugins/{plugin_id}/file", client.ReadPluginFile),
+			rest.Unary("POST /v1/plugins/{plugin_id}:report", client.ReportPlugin, rest.Body("*")),
 			rest.Unary("GET /v1/installs", client.ListInstalls),
 			rest.Unary("POST /v1/installs", client.InstallPlugin, rest.Body("*")),
 			rest.Unary("PATCH /v1/installs/{install_id}", client.UpdateInstall, rest.Body("*")),
